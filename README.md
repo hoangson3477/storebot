@@ -41,3 +41,5 @@ Chưa cần token để kiểm tra schema. Kiểm thử Discord và AI thực c�
 Panel và ticket mua hàng riêng: xem [TICKETS.md](TICKETS.md).
 
 Console/file logs, mã tra lỗi và cấu hình debug: [DEBUGGING.md](DEBUGGING.md).
+
+Auto-role và lời chào thành viên mới: [COMMUNITY.md](COMMUNITY.md).

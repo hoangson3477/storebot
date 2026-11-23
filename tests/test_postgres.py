@@ -5,6 +5,8 @@ import unittest
 
 import test_store_db
 import test_tickets
+import test_community
+from community_service import CommunityService
 
 
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "Set TEST_DATABASE_URL to a disposable local PostgreSQL database")
@@ -56,3 +58,28 @@ class PostgresTicketContractTests(test_tickets.TicketDBTests):
         self.assertEqual(reopened.ticket(1, code=self.order["code"])["channel_id"], 100)
         self.assertEqual(reopened.order(self.order["code"]), self.order)
         self.assertEqual(reopened.products(1)[0]["stock"], 4)
+
+
+@unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "Set TEST_DATABASE_URL to a disposable local PostgreSQL database")
+class PostgresCommunityContractTests(test_community.CommunityStorageTests):
+    def setUp(self):
+        PostgresContractTests.setUp(self)
+        self.service = CommunityService(self.db)
+        self.service.initialize()
+        with self.db.connect(True) as db:
+            db.execute("TRUNCATE community_settings, community_auto_roles")
+
+    def tearDown(self):
+        pass
+
+    def test_welcome_and_roles_survive_restart_and_disable_retains_template(self):
+        from postgres_db import PostgresStoreDB
+        self.service.set_welcome(1, 99, 10, 'Chào {member}!')
+        self.service.add_role(1, 99, 20)
+        reopened = CommunityService(PostgresStoreDB(os.environ["TEST_DATABASE_URL"], sslmode="disable"))
+        reopened.initialize()
+        self.assertEqual(reopened.settings(1)['auto_role_ids'], [20])
+        self.assertEqual(reopened.settings(1)['welcome_channel_id'], 10)
+        reopened.disable_welcome(1, 99)
+        self.assertEqual(reopened.settings(1)['welcome_enabled'], 0)
+        self.assertEqual(reopened.settings(1)['welcome_message'], 'Chào {member}!')

@@ -3,6 +3,16 @@ import discord
 
 
 SECTIONS = {
+    "community": ("Auto-role và lời chào", (
+        "**Admin:** `/autorole add role: @Thành viên` tự gán role khi có người mới vào; tối đa 10 role.\n"
+        "`/autorole list`, `/autorole remove role: @Thành viên`, `/autorole clear` để quản lý.\n"
+        "`/welcome set channel: #chào-mừng message: Chào {member} đến {server}!`\n"
+        "Biến: `{member}` (mention), `{username}`, `{server}`, `{count}`.\n"
+        "`/welcome test` gửi thử; `/welcome status` xem cấu hình; `/welcome disable` tắt lời chào.\n"
+        "Cần bật **Server Members Intent** trong Discord Developer Portal. Bot cần Manage Roles "
+        "và role bot cao hơn role tự gán; cần View Channel/Send Messages tại kênh chào. "
+        "Không áp dụng cho bot hoặc gán role quản trị. Thành viên chờ duyệt được gán sau khi duyệt xong."
+    )),
     "setup": ("Setup server bằng AI", (
         "`/setup describe: Xây server bán tài khoản game, có hỗ trợ và kênh nhân viên`\n"
         "Hoặc `!setup Xây server học tập có phòng Toán, Văn, Anh và phòng voice`\n"
@@ -61,7 +71,7 @@ SECTIONS = {
 def build_help(topic="all"):
     embed = discord.Embed(title="Hướng dẫn sử dụng bot", color=discord.Color.blurple())
     embed.description = (
-        "Dùng `/help topic: setup`, `store`, `staff` hoặc `admin` để xem từng phần.\n"
+        "Dùng `/help topic: setup`, `store`, `staff`, `admin` hoặc `community` để xem từng phần.\n"
         "Lệnh `/` chọn tham số trong Discord; `[...]` là tùy chọn. "
         "Các lệnh store dùng trong server."
     )

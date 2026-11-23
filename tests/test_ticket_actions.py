@@ -18,7 +18,7 @@ class TicketActionTests(unittest.IsolatedAsyncioTestCase):
         self.manager.check_private = AsyncMock()
         self.guild = SimpleNamespace(id=1)
         self.channel = SimpleNamespace(id=100, send=AsyncMock(), set_permissions=AsyncMock())
-        self.interaction = SimpleNamespace(guild=self.guild, guild_id=1, channel=self.channel,
+        self.interaction = SimpleNamespace(id=12345, guild=self.guild, guild_id=1, channel=self.channel,
             channel_id=100, user=SimpleNamespace(id=10),
             response=SimpleNamespace(defer=AsyncMock()), followup=SimpleNamespace(send=AsyncMock()))
 
