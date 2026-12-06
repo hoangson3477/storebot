@@ -75,6 +75,16 @@ class CommunityStorageTests(unittest.TestCase):
         self.assertEqual({row['action'] for row in rows}, {'welcome_configure', 'autorole_add'})
         self.assertNotIn('PRIVATE-CONTENT', str(rows))
 
+    def test_replace_roles_is_scoped_and_validated_before_deleting(self):
+        self.service.add_role(1, 99, 20)
+        self.service.add_role(2, 99, 30)
+        with self.assertRaises(StoreError):
+            self.service.replace_roles(1, 99, [0])
+        self.assertEqual(self.service.settings(1)['auto_role_ids'], [20])
+        self.service.replace_roles(1, 99, [40, 40, 50])
+        self.assertEqual(self.service.settings(1)['auto_role_ids'], [40, 50])
+        self.assertEqual(self.service.settings(2)['auto_role_ids'], [30])
+
 
 class TemplateTests(unittest.TestCase):
     def test_valid_template_and_escaped_braces(self):

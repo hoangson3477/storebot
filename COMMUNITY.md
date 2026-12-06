@@ -4,7 +4,7 @@
 
 1. Vào Discord Developer Portal → ứng dụng bot → Bot → Privileged Gateway Intents → bật **Server Members Intent**. Code đã bật `intents.members = True`; cả hai phía đều cần bật. Nếu chưa bật trên Portal, Discord có thể từ chối kết nối với `PrivilegedIntentsRequired`.
 2. Trong server, cấp bot **Manage Roles** và kéo role cao nhất của bot lên trên các role muốn tự gán. Tại kênh chào, cấp bot **View Channel** và **Send Messages**.
-3. Cập nhật code lên host và restart. Log phải có `startup.begin build=2026.11.23-community-1` và `community.loaded members_intent=True`.
+3. Cập nhật code lên host và restart. Log phải có `startup.begin build=...` (phiên bản đang chạy) và `community.loaded members_intent=True`.
 
 Chỉ Administrator được chạy các lệnh cấu hình dưới đây. Lệnh tin nhắn `!` vẫn cần Message Content Intent như trước.
 

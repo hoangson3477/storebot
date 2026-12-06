@@ -98,6 +98,17 @@ class CommunityService:
             self.db.audit(db, guild, actor, "autorole_clear", "all")
 
     @db_operation
+    def replace_roles(self, guild, actor, roles):
+        if not isinstance(roles, list) or len(roles) > MAX_AUTO_ROLES or any(type(role) is not int or role <= 0 for role in roles):
+            raise StoreError('Danh sách auto-role không hợp lệ.')
+        roles = list(dict.fromkeys(roles))
+        with self.db.connect(True) as db:
+            db.execute('DELETE FROM community_auto_roles WHERE guild_id=?', (guild,))
+            for role in roles:
+                db.execute('INSERT INTO community_auto_roles(guild_id,role_id) VALUES(?,?)', (guild, role))
+            self.db.audit(db, guild, actor, 'autorole_replace', ','.join(str(role) for role in roles))
+
+    @db_operation
     def set_welcome(self, guild, actor, channel, message):
         validate_template(message)
         with self.db.connect(True) as db:

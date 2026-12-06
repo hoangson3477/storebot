@@ -19,7 +19,7 @@ from diagnostics import configure_logging, begin_command, context, interaction_c
 
 load_dotenv()
 log = logging.getLogger(__name__)
-APP_BUILD = "2026.11.23-community-1"
+APP_BUILD = "2026.12.05-price-list-1"
 locks: dict[int, asyncio.Lock] = {}
 
 
@@ -151,6 +151,9 @@ class Bot(commands.Bot):
         log.info("startup.extension_loading extension=community")
         await self.load_extension("community")
         log.info("startup.extension_loaded extension=community")
+        log.info("startup.extension_loading extension=dashboard")
+        await self.load_extension("dashboard")
+        log.info("startup.extension_loaded extension=dashboard")
         test = os.getenv("TEST_GUILD_ID")
         if test:
             guild = discord.Object(id=int(test))
@@ -163,6 +166,8 @@ class Bot(commands.Bot):
 
     async def close(self):
         log.info("shutdown.started")
+        if "dashboard" in self.extensions:
+            await self.unload_extension("dashboard")
         if "community" in self.extensions:
             await self.unload_extension("community")
         if "store" in self.extensions:
@@ -209,11 +214,11 @@ async def on_error(event, *args, **kwargs):
 @app_commands.describe(topic="Phần hướng dẫn muốn xem")
 @app_commands.choices(topic=[app_commands.Choice(name=name, value=value) for name, value in (
     ("Tất cả", "all"), ("Setup AI", "setup"), ("Cửa hàng", "store"),
-    ("Nhân viên", "staff"), ("Admin", "admin"), ("Auto-role và lời chào", "community"))])
+    ("Nhân viên", "staff"), ("Admin", "admin"), ("Auto-role và lời chào", "community"), ("Web quản trị", "dashboard"))])
 async def help_command(ctx: commands.Context, topic: str = "all"):
     topic = topic.lower().strip()
-    if topic not in ("all", "setup", "store", "staff", "admin", "community"):
-        return await ctx.send("Dùng /help với topic: all, setup, store, staff, admin hoặc community.", ephemeral=True)
+    if topic not in ("all", "setup", "store", "staff", "admin", "community", "dashboard"):
+        return await ctx.send("Dùng /help với topic: all, setup, store, staff, admin, community hoặc dashboard.", ephemeral=True)
     await ctx.send(embed=build_help(topic), ephemeral=True)
 
 

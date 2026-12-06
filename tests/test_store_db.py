@@ -101,9 +101,26 @@ class StoreDBTests(unittest.TestCase):
         with self.db.connect(True) as db:
             db.execute("UPDATE orders SET expires_at=?", (int(time.time()) - 1,))
         self.db.maintenance()
-        self.assertEqual(self.db.order(manual["code"])["status"], "expired")
+        self.assertEqual(self.db.order(manual["code"])["status"], "review")
         self.assertEqual(self.db.order(auto["code"])["status"], "pending")
+        self.assertEqual(self.stock(), 3)
+        with self.assertRaises(StoreError):
+            self.db.manual_cancel(manual["code"], 1, 10)
+        self.db.manual_paid(manual["code"], 1, 99)
+        self.assertEqual(self.stock(), 3)
+
+    def test_manual_report_holds_until_staff_releases_once(self):
+        row = self.order("manual")
+        with self.assertRaises(StoreError):
+            self.db.report_transfer(row["code"], 1, 11)
+        self.db.report_transfer(row["code"], 1, 10)
+        self.db.report_transfer(row["code"], 1, 10)
+        self.assertEqual(self.db.order(row["code"])["status"], "review")
         self.assertEqual(self.stock(), 4)
+        self.db.manual_cancel(row["code"], 1, 99, staff=True)
+        with self.assertRaises(StoreError):
+            self.db.manual_paid(row["code"], 1, 99)
+        self.assertEqual(self.stock(), 5)
 
     def test_late_payment_after_remote_cancel_is_review_not_fulfilled(self):
         row = self.order()

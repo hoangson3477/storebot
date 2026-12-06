@@ -3,9 +3,8 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from urllib.parse import urlparse, parse_qs
 
-from manual_payment import BankDetails
+from manual_payment import BankDetails, manual_qr
 from store_db import StoreDB, StoreError
 
 
@@ -23,12 +22,10 @@ class ManualPaymentTests(unittest.TestCase):
     def test_code_qr_snapshot_and_restart(self):
         row = self.db.reserve(1, 10, "TEST", 2, "manual", 86400, self.bank)
         self.assertRegex(row["description"], r"^[A-Z2-9]{6}$")
-        query = parse_qs(urlparse(row["checkout_url"]).query)
-        self.assertEqual(query["amount"], ["20000"])
-        self.assertEqual(query["addInfo"], [row["description"]])
-        self.assertIn("00123456789", row["checkout_url"])
+        self.assertIsNone(row["checkout_url"])
+        self.assertEqual(row["qr_code"], self.bank.qr_payload(20000, row["description"]))
         reopened = StoreDB(self.path)
-        self.assertEqual(reopened.order(row["code"])["checkout_url"], row["checkout_url"])
+        self.assertEqual(manual_qr(reopened.order(row["code"])), row["qr_code"])
         self.assertEqual(reopened.transfer_order(row["description"].lower(), 1)["code"], row["code"])
         with self.assertRaises(StoreError):
             reopened.transfer_order(row["description"], 2)
@@ -51,8 +48,18 @@ class ManualPaymentTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 BankDetails.from_env()
 
-    def test_qr_encodes_name_and_rejects_invalid_memo(self):
-        url = self.bank.qr_url(10000, "ABC234")
-        self.assertEqual(parse_qs(urlparse(url).query)["accountName"], ["TEST STORE"])
+    def test_offline_transfer_payload(self):
+        self.assertEqual(self.bank.qr_payload(10000, "ABC234"),
+                         "00020101021238550010A000000727012500069704360111001234567890208QRIBFTTA"
+                         "53037045405100005802VN62100806ABC2346304E907")
         with self.assertRaises(ValueError):
-            self.bank.qr_url(10000, "bad&memo")
+            self.bank.qr_payload(10000, "bad&memo")
+
+    def test_old_order_uses_original_account_and_amount(self):
+        row = {"checkout_url": "https://img.vietqr.io/image/970436-00123456789-compact2.png?amount=10000",
+               "account_number": self.bank.account, "account_name": self.bank.name,
+               "total": 10000, "description": "ABC234", "qr_code": None}
+        with patch.dict(os.environ, {"BANK_BIN": "970422", "BANK_ACCOUNT": "123"}):
+            self.assertEqual(manual_qr(row), self.bank.qr_payload(10000, "ABC234"))
+        row["account_number"] = "123"
+        self.assertIsNone(manual_qr(row))

@@ -9,7 +9,7 @@ BANK_ACCOUNT=SO_TAI_KHOAN
 BANK_ACCOUNT_NAME=TEN_CHU_TAI_KHOAN
 ```
 
-Lấy mã BIN chính xác của ngân hàng từ danh sách VietQR/ngân hàng. Giữ nguyên các số 0 đầu số tài khoản. Thử một QR để kiểm tra app ngân hàng hiển thị đúng người nhận. QR dùng Quick Link ảnh VietQR, không cần payOS, payment API key, tên miền webhook hoặc mở cổng HTTP. Thông tin nhận tiền/số tiền/mã đơn được gửi tới dịch vụ tạo ảnh VietQR; QR chỉ điền sẵn thông tin, không xác nhận tiền về.
+Lấy mã BIN chính xác của ngân hàng từ danh sách VietQR/ngân hàng. Giữ nguyên các số 0 đầu số tài khoản. Thử một QR để kiểm tra app ngân hàng hiển thị đúng người nhận. Bot tạo mã VietQR và ảnh PNG trực tiếp trên máy chạy bot, rồi đính kèm vào Discord. Đơn mới lưu dữ liệu QR trong cột `qr_code` của đơn. Đơn cũ dùng BIN từ đường dẫn ảnh đã lưu và số tài khoản của chính đơn đó. Bot không tải ảnh từ dịch vụ ngoài. Hãy cấp quyền **Attach Files** trong kênh ticket và kiểm tra tên người nhận, số tiền, mã chuyển khoản trên ứng dụng ngân hàng trước khi sử dụng. Nhân viên kiểm tra tiền vào ngân hàng rồi mới xác nhận.
 
 ## Khách mua
 
@@ -27,10 +27,8 @@ Mã chỉ dùng chữ in hoa và số, bỏ ký tự dễ nhầm; bot kiểm tra
 
 Các lệnh `order`, `payment`, `paid`, `process`, `complete`, `cancel` nhận cả mã 6 ký tự hoặc mã số dài. Người mua chỉ xem/xử lý đơn của mình; người bán cần role nhân viên hoặc Administrator.
 
-Đơn manual giữ kho **24 giờ** từ lúc đặt. Khách đã chuyển không nên hủy hoặc chuyển lại. Nếu khách chuyển sau hạn, sai mã hoặc thừa/thiếu tiền, liên hệ người bán để kiểm tra và giải quyết; bot không tự nhận biết những giao dịch đó. QR hết hạn không ngăn ứng dụng ngân hàng chuyển tiền. Khi đổi tài khoản nhận tiền, đơn cũ vẫn giữ QR/tài khoản đã lưu lúc tạo: kiểm tra cả tài khoản cũ đối với đơn đang mở.
+Đơn manual có hạn chuyển khoản **24 giờ**. Khi khách báo đã chuyển hoặc đến hạn, bot giữ hàng chờ đối soát. Nhân viên kiểm tra ngân hàng rồi xác nhận hoặc hủy trả kho. Khách đã chuyển không nên hủy hoặc chuyển lại. Nếu khách chuyển sau hạn, sai mã hoặc thừa/thiếu tiền, liên hệ người bán để kiểm tra và giải quyết; bot không tự nhận biết những giao dịch đó. QR hết hạn không ngăn ứng dụng ngân hàng chuyển tiền. Khi đổi tài khoản nhận tiền, đơn cũ vẫn giữ QR/tài khoản đã lưu lúc tạo: kiểm tra cả tài khoản cũ đối với đơn đang mở.
 
 Nếu ảnh QR không tải được, dùng số tài khoản, số tiền và nội dung được ghi trong đơn; nút Mở QR cũng dùng cùng dịch vụ ảnh. Cần Internet để dịch vụ ảnh/Discord tải ảnh.
 
 Hướng dẫn Supabase và khởi động host vẫn ở DEPLOY.md. Các phần payOS trong tài liệu cũ chỉ là lựa chọn khác, không cần cấu hình khi PAYMENT_PROVIDER=manual.
-
-Nguồn Quick Link: https://www.vietqr.io/qr-dong

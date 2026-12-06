@@ -43,3 +43,5 @@ Panel và ticket mua hàng riêng: xem [TICKETS.md](TICKETS.md).
 Console/file logs, mã tra lỗi và cấu hình debug: [DEBUGGING.md](DEBUGGING.md).
 
 Auto-role và lời chào thành viên mới: [COMMUNITY.md](COMMUNITY.md).
+
+Web quản trị, danh mục và panel riêng cho từng kênh: [WEB_DASHBOARD.md](WEB_DASHBOARD.md).

@@ -41,10 +41,25 @@ class StoreCommandTests(unittest.IsolatedAsyncioTestCase):
         command = self.bot.tree.get_command("store")
         names = {c.name for c in command.commands}
         self.assertTrue({"buy", "products", "panel", "configure", "order", "payment", "complete",
-                         "ticketsetup", "ticket", "ticketclose"} <= names)
+                         "ticketsetup", "ticket", "ticketclose", "ticketpanel"} <= names)
         payload = command.to_dict(self.bot.tree)
         self.assertEqual(payload["name"], "store")
         self.assertLessEqual(len(payload["options"]), 25)
+
+    async def test_staff_help_registered_and_restricted(self):
+        command = self.bot.get_command("staff help")
+        ctx = SimpleNamespace(guild=SimpleNamespace(id=1), author=SimpleNamespace(id=9), send=AsyncMock())
+        with patch.object(self.store, "staff", new=AsyncMock(return_value=False)):
+            with self.assertRaises(StoreError):
+                await command(ctx)
+        ctx.send.assert_not_awaited()
+        with patch.object(self.store, "staff", new=AsyncMock(return_value=True)):
+            await command(ctx)
+        embed = ctx.send.call_args.kwargs["embed"]
+        self.assertLessEqual(len(embed), 6000)
+        for field in embed.fields:
+            self.assertLessEqual(len(field.value), 1024)
+        self.assertIn("!store paid", embed.fields[1].value)
 
     async def test_buyer_cannot_read_other_buyers_order(self):
         order = self.store.db.reserve(1, 10, "TEST", 1, "manual")
@@ -60,11 +75,18 @@ class StoreCommandTests(unittest.IsolatedAsyncioTestCase):
             await self.store.owned_order(ctx, str(order["code"]))
 
     async def test_manual_order_returns_bank_qr_without_claiming_payment(self):
-        order, warning = await self.store.place_order(1, 10, "TEST", 1)
+        self.store.db.save_ticket_panel(1, 9, "sales", 500, 600, 700)
+        with self.assertRaisesRegex(StoreError, "<#500>"):
+            await self.store.place_order(1, 10, "TEST", 1, channel=500)
+        self.assertEqual(self.store.db.list_orders(1), [])
+        self.store.db.register_room(1, 10, "sales", 501)
+        order, warning = await self.store.place_order(1, 10, "TEST", 1, channel=501)
         message = payment_message(order)
-        self.assertNotIn("file", message)
-        self.assertIn("view", message)
-        self.assertIn("img.vietqr.io", message["embed"].image.url)
+        self.assertTrue(message["file"].fp.read(8).startswith(b"\x89PNG"))
+        self.assertNotIn("view", message)
+        self.assertEqual(message["embed"].image.url, "attachment://payment-qr.png")
+        self.assertNotIn("file", payment_message(dict(order, status="review")))
+        self.assertNotIn("file", payment_message(dict(order, expires_at=1)))
         self.assertEqual(order["status"], "pending")
         self.assertTrue(warning)
 

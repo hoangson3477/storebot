@@ -5,10 +5,13 @@ services:
     env_file: .env
     environment:
       PAYMENT_HOST: 0.0.0.0
+      WEB_HOST: 0.0.0.0
+      WEB_PORT: '8090'
     volumes:
       - bot_logs:/app/logs
     ports:
       - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8090:8090"
     logging:
       driver: json-file
       options:

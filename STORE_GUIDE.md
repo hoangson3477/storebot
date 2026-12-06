@@ -28,7 +28,7 @@ Lệnh đều có cả slash `/store ...` và prefix `!store ...`. Tham số tro
 | add | sku, price, stock, name, description (tùy chọn) | Nhân viên thêm sản phẩm; giá là số nguyên VND |
 | edit | sku, price (tùy chọn), stock_delta=0, active (tùy chọn) | Nhân viên đổi giá, tăng/giảm tồn, ẩn/hiện sản phẩm |
 | products | page=1 | Xem danh sách hàng đang bán |
-| panel | page=1 | Nhân viên đăng bảng bán hàng công khai, có nút mua |
+| panel | page=1 | Nhân viên đăng bảng giá và hướng dẫn đến kênh ticket |
 | buy | sku, quantity=1 | Tạo đơn, giữ kho, trả QR/link riêng tư |
 | orders | page=1 | Khách xem đơn của mình |
 | allorders | page=1 | Nhân viên xem đơn của server |
@@ -53,13 +53,13 @@ Ví dụ:
 
 Administrator luôn có quyền nhân viên; chưa cấu hình role thì chỉ Administrator quản lý được hàng. Kênh log phải chặn View Channel của mọi role ngoài nhân viên, Administrator và bot, kể cả ghi đè thành viên riêng lẻ. Bot kiểm tra lại quyền kênh log khi gửi.
 
-Bảng panel là ảnh chụp giá/tồn tại thời điểm đăng, dùng `products` để xem mới nhất. Nút mua vẫn hoạt động sau restart. Khi mua, bot kiểm tra lại tồn và lưu cố định giá vào đơn. Thông tin đơn chỉ gửi ephemeral qua slash hoặc DM qua prefix. Nếu không nhận DM, dùng slash command. Cửa hàng giao hàng thủ công qua nhân viên; chưa có giao key tự động hoặc vận chuyển.
+Bảng giá tự cập nhật giá và tồn kho. Khách vào kênh có panel mua hàng, mở ticket riêng rồi dùng nút Đặt hàng theo SKU hoặc `/store buy`.
 
 ## Chế độ thanh toán thủ công
 
 `PAYMENT_PROVIDER=manual` là mặc định. Nhân viên đưa thông tin chuyển khoản, kiểm tra tiền về rồi dùng `/store paid code: ...`. Sau đó `/store process`, `/store complete`.
 
-Đơn chờ giữ kho trong 15 phút. Bot kiểm tra hạn mỗi 30 giây và trả kho khi hết hạn. Không xác nhận đơn manual đã quá hạn; nếu khách chuyển muộn, nhân viên cần kiểm tra và xử lý bên ngoài bot.
+Đơn thủ công có hạn chuyển khoản 24 giờ. Khi khách báo đã chuyển hoặc đến hạn, bot giữ kho chờ đối soát. Nhân viên kiểm tra ngân hàng rồi dùng `/store paid` hoặc `/store cancel`.
 
 ## Bật payOS: payment request → QR → webhook
 

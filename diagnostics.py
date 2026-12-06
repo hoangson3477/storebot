@@ -101,7 +101,8 @@ def db_operation(fn):
     signature = inspect.signature(fn)
     logger = logging.getLogger("store.db")
     reads = {"settings", "products", "order", "list_orders", "transfer_order", "ticket", "ticket_category",
-             "notifications", "revenue", "maintenance", "notification_done"}
+             "notifications", "revenue", "maintenance", "notification_done", "open_room", "ticket_panel",
+             "sections", "section", "by_message"}
 
     @wraps(fn)
     def wrapped(*args, **kwargs):

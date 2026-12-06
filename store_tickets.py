@@ -54,22 +54,26 @@ class TicketControls(discord.ui.View):
         try:
             row = await self.manager.current(interaction)
             cog = self.manager.cog
-            order = await asyncio.to_thread(cog.db.order, row["order_code"], interaction.guild_id)
-            log.info("ticket.action_order action=%s order=%s status=%s", action, row["order_code"], order["status"])
             if action == "close":
                 if not await cog.staff(interaction.guild, interaction.user.id):
                     raise StoreError("Chỉ nhân viên hoặc admin được đóng ticket.")
                 await self.manager.close(interaction.guild, interaction.channel, interaction.user.id)
                 return await interaction.followup.send("Đã đóng ticket và giữ lại lịch sử trao đổi.", ephemeral=True)
+            if row["order_code"] is None:
+                raise StoreError("Ticket chưa có đơn thanh toán. Dùng /store buy trong ticket mua hàng; với bảo hành, gửi mã đơn cho nhân viên.")
+            order = await asyncio.to_thread(cog.db.order, row["order_code"], interaction.guild_id)
+            log.info("ticket.action_order action=%s order=%s status=%s", action, row["order_code"], order["status"])
             if action == "sent":
                 if interaction.user.id != row["buyer_id"]:
                     raise StoreError("Chỉ khách mua đơn này được báo đã chuyển tiền.")
-                if order["status"] != "pending":
+                if order["status"] != "pending" and not (order.get("provider") == "manual" and order["status"] == "review"):
                     raise StoreError("Đơn này không còn chờ thanh toán.")
                 now = asyncio.get_running_loop().time()
                 previous = self.manager.reminders.get(row["order_code"], -100)
                 if now - previous < 60:
                     raise StoreError("Đã báo nhân viên. Vui lòng chờ ít nhất 60 giây trước khi báo lại.")
+                if order.get("provider") == "manual":
+                    await asyncio.to_thread(cog.db.report_transfer, order["code"], interaction.guild_id, interaction.user.id)
                 self.manager.reminders[row["order_code"]] = now
                 await interaction.channel.send(
                     "Khách báo đã chuyển tiền. Nhân viên kiểm tra giao dịch ngân hàng rồi dùng "
@@ -145,6 +149,17 @@ class TicketManager:
                     return channel
             if order["status"] in ("completed", "cancelled", "expired"):
                 raise StoreError("Không mở ticket mới cho đơn đã kết thúc.")
+            room = await asyncio.to_thread(self.cog.db.open_room, guild.id, order["buyer_id"], "sales")
+            if room and room["order_code"] is None:
+                try:
+                    channel = await guild.fetch_channel(room["channel_id"])
+                except discord.NotFound:
+                    await asyncio.to_thread(self.cog.db.forget_missing_ticket, guild.id, room["channel_id"])
+                else:
+                    await self.check_private(channel, room)
+                    await asyncio.to_thread(self.cog.db.attach_room_order, guild.id, order["buyer_id"], channel.id, order["code"])
+                    await self.welcome(channel, await guild.fetch_member(order["buyer_id"]), order)
+                    return channel
             category_id = await asyncio.to_thread(self.cog.db.ticket_category, guild.id)
             settings = await asyncio.to_thread(self.cog.db.settings, guild.id)
             if not category_id:
@@ -197,9 +212,10 @@ class TicketManager:
             if not row or row["closed"]:
                 raise StoreError("Ticket không tồn tại hoặc đã đóng.")
             await self.check_private(channel, row)
-            order = await asyncio.to_thread(self.cog.db.order, row["order_code"], guild.id)
-            if order["status"] not in ("completed", "cancelled", "expired"):
-                raise StoreError("Hoàn thành hoặc hủy đơn trước khi đóng ticket; đóng ticket không hủy đơn.")
+            if row["order_code"] is not None:
+                order = await asyncio.to_thread(self.cog.db.order, row["order_code"], guild.id)
+                if order["status"] not in ("completed", "cancelled", "expired"):
+                    raise StoreError("Hoàn thành hoặc hủy đơn trước khi đóng ticket; đóng ticket không hủy đơn.")
             try:
                 buyer = await guild.fetch_member(row["buyer_id"])
             except discord.NotFound:

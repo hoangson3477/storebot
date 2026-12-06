@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#161529"><title>Storebot · Quản trị cửa hàng</title>
+  <link rel="stylesheet" href="/static/style.css"><script src="/static/app.js" defer></script>
+</head>
+<body>
+<div id="toast" role="status" hidden></div>
+<section id="login-screen" class="login-screen">
+  <div class="login-story">
+    <a class="brand" href="/"><span class="brand-mark">s.</span><span>storebot<span class="brand-dot">.</span></span></a>
+    <span class="eyebrow light">MỘT NƠI CHO CẢ CỬA HÀNG</span>
+    <h1>Shop của bạn.<br>Gọn trong<br><em>một chỗ.</em></h1>
+    <p>Tạo panel cho từng kênh, chăm sóc khách qua ticket và giữ mọi cấu hình trong tầm tay.</p>
+    <div class="story-list"><span><b>01</b> Soạn danh mục theo cách bạn bán</span><span><b>02</b> Đăng panel đúng kênh Discord</span><span><b>03</b> Để khách mở ticket, rồi chốt đơn</span></div>
+    <div class="story-footer">DISCORD STORE WORKSPACE <span>Đơn giản từ phía bạn.</span></div>
+  </div>
+  <div class="login-side"><div class="login-box">
+    <div class="small-badge">CHÀO MỪNG TRỞ LẠI</div><h2>Vào không gian<br>quản trị của bạn</h2>
+    <p class="muted">Chạy <code>/dashboard</code> trong server Discord để nhận mã đăng nhập riêng tư.</p>
+    <form id="login-form"><label>Mã đăng nhập một lần<input id="login-code" type="password" autocomplete="off" maxlength="100" placeholder="Dán mã nhận được từ bot" required></label><button class="button primary full" type="submit">Vào trang quản trị <span>↗</span></button></form>
+    <p id="login-error" class="error" role="alert"></p>
+    <div class="login-note"><span class="note-icon">⌁</span><p>Mã có hiệu lực 5 phút, chỉ dùng một lần và chỉ mở server nơi bạn lấy mã.</p></div>
+    <p class="subtle">Mở đúng địa chỉ web mà bot gửi cùng mã đăng nhập.</p>
+  </div></div>
+</section>
+
+<div id="workspace" class="workspace" hidden>
+  <aside class="sidebar">
+    <a class="brand" href="/"><span class="brand-mark">s.</span><span>storebot<span class="brand-dot">.</span></span></a>
+    <div class="server-card"><span id="guild-avatar" class="server-avatar">S</span><div><small>SERVER ĐANG QUẢN LÝ</small><strong id="guild-name">Đang tải…</strong></div><span class="server-dot"></span></div>
+    <span class="nav-caption">KHÔNG GIAN LÀM VIỆC</span>
+    <nav aria-label="Quản trị">
+      <button class="nav-item active" data-page="catalog"><span>▦</span>Danh mục & panel</button>
+      <button class="nav-item" data-page="products"><span>▤</span>Sản phẩm & kho</button>
+      <button class="nav-item" data-page="orders"><span>◷</span>Đơn hàng</button>
+      <button class="nav-item" data-page="community"><span>✧</span>Lời chào & auto-role</button>
+      <button class="nav-item" data-page="settings"><span>⚙</span>Thiết lập server</button>
+    </nav>
+    <div class="sidebar-tip"><span>✦</span><strong>Mỗi kênh, một cách bán.</strong><p>Panel Liên Quân, panel dịch vụ hay một nơi để khách hỏi riêng — bạn quyết định.</p></div>
+    <div class="sidebar-bottom"><span class="user-avatar">↗</span><div><strong id="user-name">Quản trị viên</strong><small>Administrator</small></div><button id="logout" class="icon-button" title="Đăng xuất" aria-label="Đăng xuất">⇥</button></div>
+  </aside>
+  <div class="main-shell">
+    <header class="topbar"><span class="breadcrumb">Workspace <span>/</span> <b id="breadcrumb-title">Danh mục & panel</b></span><div class="top-actions"><span id="connection" class="connection">Đã kết nối</span><button id="refresh" class="button quiet small">↻ Làm mới</button><a id="discord-link" class="button quiet small" target="_blank" rel="noreferrer">Mở Discord ↗</a></div></header>
+    <main>
+      <div id="global-error" class="alert" role="alert" hidden></div>
+      <div id="setup-alert" class="setup-alert" hidden><span>✦</span><p>Chọn role nhân viên trong <b>Thiết lập server</b> trước khi đăng panel hoặc mở ticket.</p><button class="button small" data-page="settings">Thiết lập ngay →</button></div>
+      <section id="page-catalog" class="page">
+        <div class="page-heading"><div><span class="eyebrow">GIAN HÀNG DISCORD</span><h1>Đúng kênh. Đúng sản phẩm.</h1><p>Soạn một panel riêng cho mỗi danh mục. Khách xem giá tại đây và mở phòng mua ở kênh ticket.</p></div><button id="new-section" class="button primary">＋ Tạo danh mục</button></div>
+        <div class="metric-grid"><article class="metric"><span>Danh mục của bạn</span><strong id="metric-sections">0</strong><small>Tổ chức theo từng kênh bán hàng</small></article><article class="metric"><span>Panel đã đăng</span><strong id="metric-panels">0</strong><small>Cập nhật ngay trên tin nhắn cũ</small></article><article class="metric accent"><span>Không cần SKU để hỏi hàng</span><strong class="metric-text">Chọn → Ticket</strong><small>Chốt nhu cầu trước, thanh toán sau</small></article></div>
+        <div class="catalog-layout">
+          <div class="catalog-editor">
+            <div class="section-heading"><h2>Danh mục</h2><span id="section-count" class="count">0</span></div><div id="section-list" class="section-list"></div>
+            <article class="card">
+              <div class="card-heading"><div><span class="eyebrow">01 / KÊNH & NỘI DUNG</span><h2 id="editor-title">Tạo gian hàng đầu tiên</h2></div><span id="draft-status" class="pill neutral">Chưa lưu</span></div>
+              <form id="section-form"><label>Tên danh mục<input id="section-name" maxlength="100" placeholder="Ví dụ: Acc Liên Quân" required></label><div class="form-grid"><label>Kênh đăng panel<select id="section-channel" required></select></label></div><label>Lời giới thiệu<textarea id="section-description" maxlength="800" rows="2" placeholder="Chọn loại tài khoản bạn cần. Đội ngũ shop sẽ hỗ trợ trong ticket riêng."></textarea></label><div class="form-actions"><button id="delete-section" class="button danger-quiet" type="button" hidden>Xóa danh mục</button><button class="button secondary" type="submit">Lưu cấu hình</button></div></form>
+            </article>
+            <article class="card"><div class="card-heading"><div><span class="eyebrow">02 / NHỮNG GÌ BẠN BÁN</span><h2>Các mục trên panel</h2></div><button id="add-entry" class="button small secondary" disabled>＋ Thêm mục</button></div><div id="entry-list" class="entry-list"></div><div class="sample-row"><span>Chưa biết bắt đầu từ đâu?</span><button id="sample-entries" class="text-button" disabled>Thêm mẫu Acc Liên Quân ↗</button></div></article>
+          </div>
+          <aside class="preview-column"><div class="preview-heading"><span class="eyebrow">XEM TRƯỚC TRÊN DISCORD</span><span class="live-dot">Bản nháp</span></div><div class="discord-preview"><div class="discord-channel"># <span id="preview-channel">kênh-của-bạn</span></div><div class="discord-message"><span class="bot-avatar">s.</span><div class="discord-message-body"><div class="discord-author">storebot <span>APP</span><small>Hôm nay</small></div><div class="discord-embed"><h3 id="preview-name">Gian hàng của bạn</h3><p id="preview-description">Nội dung bạn soạn sẽ xuất hiện ở đây.</p><div id="preview-entries"></div><small class="discord-footer">Để mua hàng, vào kênh ticket của shop và bấm Tạo ticket mua hàng.</small></div></div></div></div><button id="publish-section" class="button primary full" disabled>Đăng / cập nhật panel ↗</button><p class="preview-note">Đăng vào kênh đã chọn. Nếu đã có panel, bot sửa tin nhắn cũ để tránh trùng.</p><a id="published-link" class="text-button published-link" target="_blank" rel="noreferrer" hidden>Xem panel trên Discord ↗</a><div class="tip-card"><b>Giá theo nhu cầu?</b><p>Chọn loại <strong>Trao đổi qua ticket</strong>. Nhập khoảng 35.000–90.000đ hoặc để trống giá. Khách trao đổi giá trong ticket mua hàng.</p></div></aside>
+        </div>
+      </section>
+
+      <section id="page-products" class="page" hidden><div class="page-heading"><div><span class="eyebrow">SẢN PHẨM & KHO</span><h1>Giá rõ ràng. Kho gọn gàng.</h1><p>Sản phẩm có giá cố định được liên kết vào panel bằng SKU.</p></div><button id="new-product" class="button primary">＋ Thêm sản phẩm</button></div><article class="card"><div class="card-heading"><h2>Kho sản phẩm</h2><span id="product-total" class="count">0</span></div><div class="table-wrap"><table><thead><tr><th>Sản phẩm / SKU</th><th>Giá</th><th>Tồn kho</th><th>Trạng thái</th><th></th></tr></thead><tbody id="product-table"></tbody></table></div><div class="pagination"><button id="product-prev" class="button small quiet">← Trang trước</button><span id="product-page">Trang 1</span><button id="product-next" class="button small quiet">Trang sau →</button></div></article><div class="tip-card"><b>Mức giá biến động không cần tạo tồn kho giả.</b><p>Với acc đặt theo yêu cầu, dùng mục trao đổi trên panel. Chỉ thêm sản phẩm giá cố định khi đã có hàng/giá để khách đặt.</p></div></section>
+
+      <section id="page-orders" class="page" hidden><div class="page-heading"><div><span class="eyebrow">VẬN HÀNH</span><h1>Theo dõi từng đơn hàng.</h1><p>Xem lịch sử đơn hàng của server. Các cập nhật dùng chung với lệnh Discord.</p></div><button id="reload-orders" class="button secondary">↻ Tải đơn</button></div><div class="notice">Chỉ xác nhận thanh toán sau khi đã kiểm tra giao dịch ngân hàng. QR và nút báo chuyển tiền của khách không chứng minh tiền đã về.</div><article class="card"><div class="table-wrap"><table><thead><tr><th>Mã đơn / khách</th><th>Sản phẩm</th><th>Tổng tiền</th><th>Trạng thái</th><th>Xử lý</th></tr></thead><tbody id="order-table"></tbody></table></div><div class="pagination"><button id="order-prev" class="button small quiet">← Trang trước</button><span id="order-page">Trang 1</span><button id="order-next" class="button small quiet">Trang sau →</button></div></article></section>
+
+      <section id="page-community" class="page" hidden><div class="page-heading"><div><span class="eyebrow">CHÀO MỪNG THÀNH VIÊN</span><h1>Một khởi đầu thân thiện.</h1><p>Lời chào và auto-role được áp dụng khi thành viên mới vào server.</p></div></div><div class="two-columns"><article class="card"><div class="card-heading"><h2>Lời chào</h2><span class="pill purple">Welcoming</span></div><form id="welcome-form"><label class="check-label"><input id="welcome-enabled" type="checkbox"> Bật lời chào</label><label>Kênh chào mừng<select id="welcome-channel"></select></label><label>Nội dung<textarea id="welcome-message" rows="6" maxlength="1500"></textarea></label><p class="field-help">Biến hỗ trợ: <code>{member}</code>, <code>{username}</code>, <code>{server}</code>, <code>{count}</code>.</p><button class="button primary" type="submit">Lưu lời chào</button></form></article><article class="card"><div class="card-heading"><h2>Role cho thành viên mới</h2><span class="pill purple">Auto-role</span></div><form id="autorole-form"><label>Chọn tối đa 10 role<select id="autorole-roles" multiple size="8"></select></label><p class="field-help">Giữ Ctrl/⌘ để chọn nhiều role. Role bot phải cao hơn role được gán; không dùng role quản trị hoặc kiểm duyệt.</p><button class="button primary" type="submit">Lưu auto-role</button></form></article></div></section>
+
+      <section id="page-settings" class="page" hidden><div class="page-heading"><div><span class="eyebrow">CẤU HÌNH SERVER</span><h1>Đặt nền cho cửa hàng.</h1><p>Bot dùng cùng cấu hình cho web, lệnh Discord và các ticket.</p></div></div><div class="two-columns"><article class="card"><div class="card-heading"><h2>Nhân viên & thông báo</h2></div><form id="settings-form"><label>Role nhân viên<select id="staff-role" required></select></label><label>Kênh log riêng<select id="log-channel" required></select></label><p class="field-help">Kênh log phải chỉ cho nhân viên, bot và admin xem. Bot cần xem kênh, gửi tin và nhúng liên kết.</p><button class="button primary" type="submit">Lưu thiết lập</button></form></article><article class="card"><div class="card-heading"><h2>Panel ticket chung / bảo hành</h2></div><form id="ticket-panel-form"><label>Loại panel<select id="ticket-kind"><option value="warranty">Bảo hành</option><option value="sales">Tư vấn mua hàng chung</option></select></label><label>Kênh đăng panel<select id="ticket-channel" required></select></label><label>Category tạo kênh riêng<select id="ticket-category" required></select></label><button class="button primary" type="submit">Đăng / cập nhật panel</button></form></article></div><div class="tip-card"><b>Panel riêng theo sản phẩm ở đâu?</b><p>Vào Danh mục & panel để tạo gian hàng cho từng kênh như #acc-lienquan, #acc-roblox. Panel bảo hành ở đây là điểm mở ticket hỗ trợ chung.</p></div></section>
+      <footer class="workspace-footer"><span>storebot workspace</span><span>Chỉnh trên web. Đồng bộ với Discord.</span></footer>
+    </main>
+  </div>
+</div>
+
+<dialog id="entry-dialog"><div class="dialog-heading"><div><span class="eyebrow">MỤC TRÊN PANEL</span><h2 id="entry-dialog-title">Thêm mục mới</h2></div><button class="icon-button close-dialog" aria-label="Đóng">×</button></div><form id="entry-form"><label>Tên hiển thị<input id="entry-title" maxlength="100" placeholder="Acc reg (tùy độ hiếm)" required></label><label>Cách bán<select id="entry-kind"><option value="inquiry">Trao đổi qua ticket · có thể có giá khoảng</option><option value="product">Sản phẩm có giá cố định · liên kết kho</option></select></label><div id="entry-range" class="form-grid"><label>Giá từ (đ) · tùy chọn<input id="entry-low" type="number" min="1000" max="1000000000" placeholder="35000"></label><label>Giá đến (đ) · tùy chọn<input id="entry-high" type="number" min="1000" max="1000000000" placeholder="90000"></label></div><label id="entry-sku-label" hidden>SKU trong kho<input id="entry-sku" maxlength="32" list="sku-options" placeholder="VD: ACC-LQ-001"></label><datalist id="sku-options"></datalist><label>Mô tả thêm<textarea id="entry-description" rows="3" maxlength="300" placeholder="Gửi yêu cầu về rank, skin hoặc ngân sách trong ticket."></textarea></label><p class="field-help">Giá khoảng dùng để tham khảo. Khách trao đổi trong ticket mua hàng.</p><p id="entry-error" class="error" role="alert"></p><div class="form-actions"><button type="button" class="button quiet close-dialog">Hủy</button><button type="submit" class="button primary">Lưu mục</button></div></form></dialog>
+
+<dialog id="product-dialog"><div class="dialog-heading"><div><span class="eyebrow">SẢN PHẨM TRONG KHO</span><h2 id="product-dialog-title">Thêm sản phẩm</h2></div><button class="icon-button close-dialog" aria-label="Đóng">×</button></div><form id="product-form"><div class="form-grid"><label>Mã SKU<input id="product-sku" maxlength="32" placeholder="ACC-LQ-001" required></label><label>Tên sản phẩm<input id="product-name" maxlength="100" required></label></div><div class="form-grid"><label>Giá cố định (đ)<input id="product-price" type="number" min="1000" max="1000000000" required></label><label><span id="stock-label">Tồn kho ban đầu</span><input id="product-stock" type="number" min="0" max="1000000" value="1" required></label></div><label>Mô tả<textarea id="product-description" rows="3" maxlength="1000"></textarea></label><label class="check-label"><input id="product-active" type="checkbox" checked> Đang mở bán</label><p id="product-help" class="field-help">Giá trên các đơn đã tạo sẽ không bị thay đổi.</p><p id="product-error" class="error" role="alert"></p><div class="form-actions"><button type="button" class="button quiet close-dialog">Hủy</button><button class="button primary" type="submit">Lưu sản phẩm</button></div></form></dialog>
+</body></html>

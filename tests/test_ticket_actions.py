@@ -11,7 +11,7 @@ class TicketActionTests(unittest.IsolatedAsyncioTestCase):
         self.db = Mock()
         self.db.ticket.return_value = {"order_code": 1000000000001, "guild_id": 1,
                                        "channel_id": 100, "buyer_id": 10, "closed": 0}
-        self.db.order.return_value = {"code": 1000000000001, "status": "pending", "description": "ABC234"}
+        self.db.order.return_value = {"code": 1000000000001, "status": "pending", "provider": "manual", "description": "ABC234"}
         self.cog = SimpleNamespace(db=self.db, staff=AsyncMock(return_value=False),
                                    bot=SimpleNamespace(user=SimpleNamespace(id=99)))
         self.manager = TicketManager(self.cog)
@@ -25,6 +25,7 @@ class TicketActionTests(unittest.IsolatedAsyncioTestCase):
     async def test_reported_transfer_never_marks_paid_and_has_cooldown(self):
         await self.manager.controls.run(self.interaction, "sent")
         self.channel.send.assert_awaited_once()
+        self.db.report_transfer.assert_called_once_with(1000000000001, 1, 10)
         self.db.manual_paid.assert_not_called()
         self.db.advance.assert_not_called()
         await self.manager.controls.run(self.interaction, "sent")

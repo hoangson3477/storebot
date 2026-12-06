@@ -46,7 +46,7 @@ class PostgresStoreDB(StoreDB):
     def init_tickets(self):
         super().init_tickets()
         with self.connect(True) as db:
-            for table in ("tickets", "ticket_settings"):
+            for table in ("tickets", "ticket_settings", "ticket_panels", "ticket_rooms"):
                 db.execute(f"ALTER TABLE storebot.{table} ENABLE ROW LEVEL SECURITY")
                 db.execute(f"REVOKE ALL ON storebot.{table} FROM PUBLIC, anon, authenticated")
 
