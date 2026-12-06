@@ -70,7 +70,11 @@ class Confirm(discord.ui.View):
                 me = await guild.fetch_member(self.ctx.bot.user.id)
                 if not (me.guild_permissions.manage_channels and me.guild_permissions.manage_roles):
                     raise ValueError("Bot cần Manage Channels và Manage Roles.")
-                channels = await guild.fetch_channels()
+                try:
+                    channels = await guild.fetch_channels()
+                except discord.InvalidData as exc:
+                    log.warning("setup.fetch_channels_fallback guild=%s reason=%s", guild.id, exc)
+                    channels = list(guild.channels)
                 roles = await guild.fetch_roles()
                 total = len(self.plan.categories) + sum(len(c.channels) for c in self.plan.categories)
                 if len(channels) + total > 500 or len(roles) >= 250:

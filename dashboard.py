@@ -48,6 +48,14 @@ def json_safe(value):
     return value
 
 
+async def fetch_guild_channels(guild):
+    try:
+        return await guild.fetch_channels()
+    except discord.InvalidData as exc:
+        log.warning('dashboard.fetch_channels_fallback guild=%s reason=%s', guild.id, exc)
+        return list(guild.channels)
+
+
 class Dashboard(commands.Cog):
     def __init__(self, bot, store, community, catalog):
         self.bot, self.store, self.community = bot, store, community
@@ -262,7 +270,7 @@ class Dashboard(commands.Cog):
 
     async def state(self, request):
         guild = request['guild']
-        channels, roles = await asyncio.gather(guild.fetch_channels(), guild.fetch_roles())
+        channels, roles = await asyncio.gather(fetch_guild_channels(guild), guild.fetch_roles())
         cfg, sections, welcome = await asyncio.gather(
             asyncio.to_thread(self.store.db.settings, guild.id),
             asyncio.to_thread(self.catalog.service.sections, guild.id),

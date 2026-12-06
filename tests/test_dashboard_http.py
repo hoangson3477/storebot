@@ -27,7 +27,8 @@ class DashboardHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.channel, self.category = Mock(spec=discord.TextChannel), Mock(spec=discord.CategoryChannel)
         self.channel.id, self.channel.name = 5001, 'acc-lienquan'
         self.category.id, self.category.name = 6001, 'Tickets'
-        self.guild = SimpleNamespace(id=1, me=self.member, name='KO Store', fetch_member=AsyncMock(return_value=self.member),
+        self.guild = SimpleNamespace(id=1, me=self.member, name='KO Store', channels=[self.channel, self.category],
+            fetch_member=AsyncMock(return_value=self.member),
             fetch_channels=AsyncMock(return_value=[self.channel, self.category]), fetch_roles=AsyncMock(return_value=[]),
             fetch_channel=AsyncMock(return_value=self.channel))
         bot = SimpleNamespace(user=SimpleNamespace(id=99), is_ready=lambda:True,
@@ -146,3 +147,13 @@ class DashboardHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("frame-ancestors 'none'", response.headers['Content-Security-Policy'])
         self.assertIn('storebot', await response.text())
         self.assertEqual((await self.client.get('/static/app.js')).status, 200)
+
+    async def test_state_falls_back_to_cached_channels_on_invalid_data(self):
+        await self.login()
+        self.guild.fetch_channels = AsyncMock(
+            side_effect=discord.InvalidData('Unknown channel type 20 for channel ID 1578958684623601701.'))
+        response = await self.client.get('/api/state')
+        self.assertEqual(response.status, 200)
+        data = await response.json()
+        self.assertEqual(data['channels'], [{'id': '5001', 'name': 'acc-lienquan'}])
+        self.assertEqual(data['categories'], [{'id': '6001', 'name': 'Tickets'}])
