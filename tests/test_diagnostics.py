@@ -74,6 +74,14 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertIn("db.failed", output)
         self.assertNotIn("PRIVATE-DATA", output)
 
+    def test_formats_vietnamese_logs_as_unaccented_ascii(self):
+        with patch.dict(os.environ, {"AI_API_KEY": "secret-vi"}):
+            text = self.format("Giá tối đa — Đường dẫn không hợp lệ… secret-vi")
+        self.assertTrue(text.isascii())
+        self.assertIn("Gia toi da - Duong dan khong hop le...", text)
+        self.assertIn("[REDACTED]", text)
+        self.assertNotIn("secret-vi", text)
+
     def test_console_and_rotating_file_redact_the_same_exception(self):
         root = logging.getLogger()
         old_handlers, old_level = root.handlers[:], root.level

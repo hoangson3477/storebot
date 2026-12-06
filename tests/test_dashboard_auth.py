@@ -1,8 +1,10 @@
+from pathlib import Path
+import tempfile
 import unittest
 
 from dashboard_auth import DashboardAuth, public_origin, secure_login_origin
 from dashboard import json_safe, snowflake
-from store_db import StoreError
+from store_db import StoreDB, StoreError
 
 
 class DashboardAuthTests(unittest.TestCase):
@@ -68,3 +70,37 @@ class DashboardAuthTests(unittest.TestCase):
         for value in (True, -1, 'no', 2 ** 64):
             with self.assertRaises(StoreError):
                 snowflake(value)
+
+
+class DashboardAuthPersistenceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.db = StoreDB(Path(self.temp.name) / 'test.db')
+        self.time = 1000
+        self.auth = DashboardAuth(lambda: self.time, db=self.db)
+        self.auth.initialize()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_sessions_persist_across_restart_and_store_only_hash(self):
+        code = self.auth.issue(1, 10)
+        token, session = self.auth.exchange(code, 'peer')
+        with self.db.connect() as db:
+            rows = db.execute("SELECT * FROM dashboard_sessions").fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['token_hash'], DashboardAuth.digest(token))
+        self.assertNotEqual(rows[0]['token_hash'], token)
+        restarted = DashboardAuth(lambda: self.time, db=self.db)
+        self.assertEqual(restarted.get(token), session)
+
+    def test_revoke_and_expiry_remove_persisted_session(self):
+        token, _ = self.auth.exchange(self.auth.issue(1, 10), 'peer')
+        DashboardAuth(lambda: self.time, db=self.db).revoke(token)
+        self.assertIsNone(DashboardAuth(lambda: self.time, db=self.db).get(token))
+        token2, _ = self.auth.exchange(self.auth.issue(1, 10), 'peer')
+        self.time += 8 * 3600 + 1
+        self.assertIsNone(DashboardAuth(lambda: self.time, db=self.db).get(token2))
+        with self.db.connect() as db:
+            total = db.execute("SELECT count(*) AS total FROM dashboard_sessions").fetchone()['total']
+        self.assertEqual(total, 0)

@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import time
 from typing import TYPE_CHECKING, Any, Callable, Concatenate, Coroutine, ParamSpec, Protocol, TypeVar, cast, overload
+import unicodedata
 from urllib.parse import quote, quote_plus, unquote, urlsplit
 
 if TYPE_CHECKING:
@@ -37,7 +38,32 @@ SECRET_NAMES = ("DISCORD_TOKEN", "AI_API_KEY", "DATABASE_URL", "PAYOS_CLIENT_ID"
                 "PAYOS_CHECKSUM_KEY", "BANK_ACCOUNT", "BANK_ACCOUNT_NAME")
 
 
+_ASCII_PUNCT = str.maketrans({
+    "đ": "d",
+    "Đ": "D",
+    "–": "-",
+    "—": "-",
+    "―": "-",
+    "‘": "'",
+    "’": "'",
+    "“": '"',
+    "”": '"',
+    "…": "...",
+    "\u00a0": " ",
+})
+
+
+def to_ascii_log(text: str) -> str:
+    normalized = unicodedata.normalize("NFKD", text.translate(_ASCII_PUNCT))
+    stripped = "".join(ch for ch in normalized if not unicodedata.combining(ch))
+    return stripped.encode("ascii", "replace").decode("ascii")
+
+
 class SafeFormatter(logging.Formatter):
+    def __init__(self, fmt=None, datefmt=None, *, ascii_only: bool = True):
+        super().__init__(fmt, datefmt)
+        self.ascii_only = ascii_only
+
     def format(self, record):
         # Format a copy: keep secrets out of BOTH messages and exception tracebacks.
         import copy
@@ -59,6 +85,8 @@ class SafeFormatter(logging.Formatter):
         output = re.sub(r"(?i)([?&](?:key|api_key|token)=)[^\s&\"']+", r"\1[REDACTED]", output)
         output = re.sub(r"(?i)(Bearer\s+)[^\s\"']+", r"\1[REDACTED]", output)
         output = re.sub(r"(?i)(\bpassword\s*=\s*)(?:'[^']*'|\"[^\"]*\"|[^\s;]+)", r"\1[REDACTED]", output)
+        if self.ascii_only:
+            output = to_ascii_log(output)
         return output
 
 

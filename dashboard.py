@@ -57,10 +57,10 @@ async def fetch_guild_channels(guild):
 
 
 class Dashboard(commands.Cog):
-    def __init__(self, bot, store, community, catalog):
+    def __init__(self, bot, store, community, catalog, auth=None):
         self.bot, self.store, self.community = bot, store, community
         self.catalog = CatalogManager(store, catalog)
-        self.auth = DashboardAuth()
+        self.auth = auth if auth is not None else DashboardAuth(db=store.db)
         try:
             self.origin = public_origin(os.getenv('WEB_PUBLIC_URL', 'http://localhost:8080'))
         except ValueError:
@@ -162,7 +162,7 @@ class Dashboard(commands.Cog):
                     if request.method not in ('GET', 'HEAD') and request.headers.get('Origin') != self.origin:
                         raise web.HTTPForbidden(reason='Origin không hợp lệ.')
                     if request.path != '/api/login':
-                        session = self.auth.get(request.cookies.get(COOKIE))
+                        session = await asyncio.to_thread(self.auth.get, request.cookies.get(COOKIE))
                         if not session:
                             raise web.HTTPUnauthorized(reason='Phiên đăng nhập đã hết hạn.')
                         if not self.login_allowed:
@@ -250,11 +250,11 @@ class Dashboard(commands.Cog):
         if not self.login_allowed:
             raise web.HTTPForbidden(reason='HTTP qua IP chỉ dùng xem giao diện. Dùng HTTPS hoặc localhost để đăng nhập quản trị.')
         data = await self.body(request)
-        raw, session = self.auth.exchange(data.get('code'), request.remote or 'unknown')
+        raw, session = await asyncio.to_thread(self.auth.exchange, data.get('code'), request.remote or 'unknown')
         try:
             await self.principal(session)
         except BaseException:
-            self.auth.revoke(raw)
+            await asyncio.to_thread(self.auth.revoke, raw)
             raise
         response = web.json_response({'ok': True})
         response.set_cookie(COOKIE, raw, max_age=8 * 3600, httponly=True,
@@ -263,7 +263,7 @@ class Dashboard(commands.Cog):
         return response
 
     async def logout(self, request):
-        self.auth.revoke(request.cookies.get(COOKIE))
+        await asyncio.to_thread(self.auth.revoke, request.cookies.get(COOKIE))
         response = web.json_response({'ok': True})
         response.del_cookie(COOKIE, path='/')
         return response
@@ -426,4 +426,6 @@ async def setup(bot):
         raise RuntimeError('Load store and community before dashboard')
     service = CatalogService(store.db)
     await asyncio.to_thread(service.initialize)
-    await bot.add_cog(Dashboard(bot, store, community, service))
+    auth = DashboardAuth(db=store.db)
+    await asyncio.to_thread(auth.initialize)
+    await bot.add_cog(Dashboard(bot, store, community, service, auth=auth))
