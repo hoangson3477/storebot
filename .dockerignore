@@ -3,6 +3,8 @@
 .env.*
 !.env.example
 .venv
+.ruff_cache
+.mypy_cache
 __pycache__
 data
 *.sqlite3*

@@ -9,12 +9,13 @@ import tempfile
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import aiohttp
-from test_dashboard_http import DashboardHTTPTests
 
 
 async def main():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from test_dashboard_http import DashboardHTTPTests
+
     output = Path(__file__).resolve().parents[1] / 'data' / 'web-qa'
     output.mkdir(parents=True, exist_ok=True)
     fixture = DashboardHTTPTests('test_anonymous_cannot_read_configuration')

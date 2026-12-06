@@ -1,6 +1,5 @@
 import asyncio
 import io
-import json
 import logging
 import os
 import time
@@ -15,7 +14,7 @@ from dotenv import load_dotenv
 from plan import Plan
 from ai_setup import propose
 from help_content import build_help
-from diagnostics import configure_logging, begin_command, context, interaction_context, unwrap_error
+from diagnostics import configure_logging, begin_command, discord_command, interaction_context, unwrap_error
 
 load_dotenv()
 log = logging.getLogger(__name__)
@@ -50,11 +49,14 @@ class Confirm(discord.ui.View):
         log.info("setup.confirm guild=%s actor=%s", interaction.guild_id, interaction.user.id)
         if self.used:
             return await interaction.response.send_message("Bản này đã được xử lý.", ephemeral=True)
+        guild = interaction.guild
+        if guild is None:
+            return await interaction.response.send_message("Chỉ dùng được trong server.", ephemeral=True)
         self.used = True
         for item in self.children:
-            item.disabled = True
+            if isinstance(item, discord.ui.Button):
+                item.disabled = True
         await interaction.response.edit_message(view=self)
-        guild = interaction.guild
         member = await guild.fetch_member(interaction.user.id)
         if not member.guild_permissions.administrator:
             return await interaction.followup.send("Bạn cần quyền Administrator.", ephemeral=True)
@@ -62,8 +64,9 @@ class Confirm(discord.ui.View):
         if lock.locked():
             return await interaction.followup.send("Server đang có setup khác chạy.", ephemeral=True)
         async with lock:
-            created = []
+            created: list[discord.Role | discord.abc.GuildChannel] = []
             try:
+                assert self.ctx.bot.user is not None
                 me = await guild.fetch_member(self.ctx.bot.user.id)
                 if not (me.guild_permissions.manage_channels and me.guild_permissions.manage_roles):
                     raise ValueError("Bot cần Manage Channels và Manage Roles.")
@@ -91,7 +94,7 @@ class Confirm(discord.ui.View):
                     for ch in cat.channels:
                         private = ch.access == "staff"
                         readonly = ch.access == "readonly"
-                        overwrites = {
+                        overwrites: dict[discord.Role | discord.Member | discord.Object, discord.PermissionOverwrite] = {
                             guild.default_role: discord.PermissionOverwrite(
                                 view_channel=not private,
                                 send_messages=False if private or readonly else None,
@@ -106,6 +109,7 @@ class Confirm(discord.ui.View):
                             me: discord.PermissionOverwrite(view_channel=True, send_messages=True,
                                 read_message_history=True, manage_channels=True, connect=True),
                         }
+                        new: discord.TextChannel | discord.VoiceChannel
                         if ch.kind == "text":
                             new = await guild.create_text_channel(ch.name, category=category,
                                 topic=ch.topic, overwrites=overwrites, reason=reason)
@@ -210,7 +214,7 @@ async def on_error(event, *args, **kwargs):
     log.exception("discord.event_failed event=%s", event)
 
 
-@bot.hybrid_command(name="help", description="Hướng dẫn setup AI, mua hàng và quản lý cửa hàng")
+@discord_command(bot.hybrid_command(name="help", description="Hướng dẫn setup AI, mua hàng và quản lý cửa hàng"))
 @app_commands.describe(topic="Phần hướng dẫn muốn xem")
 @app_commands.choices(topic=[app_commands.Choice(name=name, value=value) for name, value in (
     ("Tất cả", "all"), ("Setup AI", "setup"), ("Cửa hàng", "store"),
@@ -288,4 +292,4 @@ if __name__ == "__main__":
         bot.run(token, log_handler=None)
     except Exception:
         log.exception("startup_or_runtime.fatal")
-        raise SystemExit(1)
+        raise SystemExit(1) from None

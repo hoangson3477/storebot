@@ -1,19 +1,25 @@
-import json
+import importlib
 from pathlib import Path
 import tempfile
+from typing import TYPE_CHECKING
 import unittest
 from unittest.mock import patch, Mock
 
 from store_db import StoreDB
 
-try:
+if TYPE_CHECKING:
     from aiohttp.test_utils import AioHTTPTestCase
-    from payos import PayOS
     from payments import PaymentService
     AVAILABLE = True
-except ImportError:
-    AioHTTPTestCase = unittest.IsolatedAsyncioTestCase
-    AVAILABLE = False
+else:
+    try:
+        from aiohttp.test_utils import AioHTTPTestCase
+        importlib.import_module("payos")
+        from payments import PaymentService
+        AVAILABLE = True
+    except ImportError:
+        AioHTTPTestCase = unittest.IsolatedAsyncioTestCase
+        AVAILABLE = False
 
 
 @unittest.skipUnless(AVAILABLE, "Install requirements.txt for payOS HTTP/SDK tests")

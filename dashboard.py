@@ -16,7 +16,7 @@ from catalog_service import CatalogService, text
 from catalog_discord import CatalogManager, CatalogOrderButton
 from community_service import validate_autorole, validate_template
 from dashboard_auth import DashboardAuth, public_origin, secure_login_origin
-from diagnostics import context, begin_command, unwrap_error
+from diagnostics import context, begin_command, discord_command, unwrap_error
 from store_db import StoreError
 
 log = logging.getLogger(__name__)
@@ -103,7 +103,7 @@ class Dashboard(commands.Cog):
             await self.runner.cleanup()
         log.info('dashboard.stopped')
 
-    @commands.hybrid_command(name='dashboard', description='Lấy mã đăng nhập một lần vào web quản trị server')
+    @discord_command(commands.hybrid_command(name='dashboard', description='Lấy mã đăng nhập một lần vào web quản trị server'))
     @commands.guild_only()
     @commands.has_guild_permissions(administrator=True)
     @app_commands.default_permissions(administrator=True)

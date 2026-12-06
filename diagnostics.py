@@ -8,7 +8,29 @@ import os
 from pathlib import Path
 import re
 import time
+from typing import TYPE_CHECKING, Any, Callable, Concatenate, Coroutine, ParamSpec, Protocol, TypeVar, cast, overload
 from urllib.parse import quote, quote_plus, unquote, urlsplit
+
+if TYPE_CHECKING:
+    from discord.ext import commands
+
+_CogT = TypeVar("_CogT", bound="commands.Cog | None")
+_ContextT = TypeVar("_ContextT", bound="commands.Context[Any]")
+_P = ParamSpec("_P")
+_R = TypeVar("_R", covariant=True)
+
+
+class _CommandDecorator(Protocol[_R]):
+    @overload
+    def __call__(self, func: Callable[Concatenate[_CogT, _ContextT, _P], Coroutine[Any, Any, Any]], /) -> _R: ...
+
+    @overload
+    def __call__(self, func: Callable[Concatenate[_ContextT, _P], Coroutine[Any, Any, Any]], /) -> _R: ...
+
+
+def discord_command(decorator: Callable[[Any], _R]) -> _CommandDecorator[_R]:
+    """Expose discord.py's overloaded command decorator signature for mypy."""
+    return cast(_CommandDecorator[_R], decorator)
 
 context = ContextVar("log_context", default="-")
 SECRET_NAMES = ("DISCORD_TOKEN", "AI_API_KEY", "DATABASE_URL", "PAYOS_CLIENT_ID", "PAYOS_API_KEY",

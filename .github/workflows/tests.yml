@@ -21,8 +21,10 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-      - run: pip install -r requirements.txt
-      - run: python -c "import discord, aiohttp, payos, qrcode, psycopg, dotenv"
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: python -c "import discord, aiohttp, payos, qrcode, psycopg, dotenv, pydantic"
+      - run: ruff check .
+      - run: mypy .
       - name: Create Supabase-style roles for schema bootstrap
         run: |
           python - <<'PY'
@@ -31,4 +33,4 @@ jobs:
               db.execute('CREATE ROLE anon; CREATE ROLE authenticated;')
           PY
       - run: python -m unittest discover -s tests -v
-      - run: python -m compileall -q bot.py plan.py store.py store_db.py postgres_db.py payments.py tests
+      - run: python -m compileall -q -x '(^|[\\/])\.venv([\\/]|$)' .

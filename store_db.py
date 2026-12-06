@@ -18,7 +18,7 @@ class DatabaseUnavailable(StoreError):
 
 
 class StoreDB:
-    integrity_errors = (sqlite3.IntegrityError,)
+    integrity_errors: tuple[type[Exception], ...] = (sqlite3.IntegrityError,)
     def __init__(self, path="data/store.sqlite3"):
         self.path = str(path)
         Path(path).parent.mkdir(parents=True, exist_ok=True)

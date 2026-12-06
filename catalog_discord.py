@@ -36,7 +36,7 @@ class CatalogOrderButton(discord.ui.DynamicItem[discord.ui.Button],
 
 
 class CatalogBuyModal(discord.ui.Modal, title='Đặt sản phẩm trong ticket'):
-    quantity = discord.ui.TextInput(label='Số lượng', default='1', min_length=1, max_length=3)
+    quantity: discord.ui.TextInput['CatalogBuyModal'] = discord.ui.TextInput(label='Số lượng', default='1', min_length=1, max_length=3)
 
     def __init__(self, section_id, entry_id, sku):
         super().__init__(timeout=300)

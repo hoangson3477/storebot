@@ -1,4 +1,3 @@
-import io
 import os
 from pathlib import Path
 import tempfile
@@ -11,7 +10,7 @@ from store_db import StoreError
 try:
     import discord
     from discord.ext import commands
-    from store import Store, order_embed, payment_message
+    from store import payment_message
     AVAILABLE = True
 except ImportError:
     AVAILABLE = False

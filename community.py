@@ -7,7 +7,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from community_service import CommunityService, DEFAULT_WELCOME, render_welcome, validate_autorole, validate_template
-from diagnostics import begin_command, context, unwrap_error
+from diagnostics import begin_command, context, discord_command, unwrap_error
 from store_db import StoreError
 
 log = logging.getLogger(__name__)
@@ -50,7 +50,7 @@ class Community(commands.Cog):
             text = f"Có lỗi cấu hình. Mã tra log: {ctx.log_reference}."
         await ctx.send(text, ephemeral=True)
 
-    @commands.hybrid_group(name="autorole", description="Tự gán role cho thành viên mới", invoke_without_command=True)
+    @discord_command(commands.hybrid_group(name="autorole", description="Tự gán role cho thành viên mới", invoke_without_command=True))
     @commands.guild_only()
     @app_commands.default_permissions(administrator=True)
     async def autorole(self, ctx):
@@ -65,28 +65,28 @@ class Community(commands.Cog):
         await ctx.send("**Auto-role khi thành viên vào server**\n" + ("\n".join(lines) or "Chưa cấu hình role.") +
                        "\nKhông áp dụng cho bot; thành viên chờ duyệt sẽ được gán sau khi hoàn tất duyệt.", ephemeral=True)
 
-    @autorole.command(name="list", description="Xem các role tự gán")
+    @discord_command(autorole.command(name="list", description="Xem các role tự gán"))
     async def role_list(self, ctx):
         await self.show_roles(ctx)
 
-    @autorole.command(name="add", description="Thêm role tự gán; tối đa 10 role mỗi server")
+    @discord_command(autorole.command(name="add", description="Thêm role tự gán; tối đa 10 role mỗi server"))
     async def role_add(self, ctx, role: discord.Role):
         me = ctx.guild.me or await ctx.guild.fetch_member(self.bot.user.id)
         validate_autorole(ctx.guild, role, me, ctx.author)
         changed = await asyncio.to_thread(self.service.add_role, ctx.guild.id, ctx.author.id, role.id)
         await ctx.send(f"{'Đã thêm' if changed else 'Đã có'} auto-role {role.mention}. Chỉ áp dụng cho thành viên vào sau cấu hình.", ephemeral=True)
 
-    @autorole.command(name="remove", description="Bỏ một auto-role khỏi cấu hình")
+    @discord_command(autorole.command(name="remove", description="Bỏ một auto-role khỏi cấu hình"))
     async def role_remove(self, ctx, role: discord.Role):
         changed = await asyncio.to_thread(self.service.remove_role, ctx.guild.id, ctx.author.id, role.id)
         await ctx.send("Đã bỏ auto-role khỏi cấu hình." if changed else "Role chưa có trong cấu hình.", ephemeral=True)
 
-    @autorole.command(name="clear", description="Tắt toàn bộ auto-role; không gỡ role của thành viên cũ")
+    @discord_command(autorole.command(name="clear", description="Tắt toàn bộ auto-role; không gỡ role của thành viên cũ"))
     async def role_clear(self, ctx):
         await asyncio.to_thread(self.service.clear_roles, ctx.guild.id, ctx.author.id)
         await ctx.send("Đã tắt toàn bộ auto-role cho thành viên mới.", ephemeral=True)
 
-    @commands.hybrid_group(name="welcome", description="Cấu hình lời chào thành viên mới", invoke_without_command=True)
+    @discord_command(commands.hybrid_group(name="welcome", description="Cấu hình lời chào thành viên mới", invoke_without_command=True))
     @commands.guild_only()
     @app_commands.default_permissions(administrator=True)
     async def welcome(self, ctx):
@@ -102,11 +102,11 @@ class Community(commands.Cog):
         embed.set_footer(text="Biến: {member}, {username}, {server}, {count} • /welcome test để gửi thử")
         await ctx.send(embed=embed, ephemeral=True)
 
-    @welcome.command(name="status", description="Xem cấu hình lời chào")
+    @discord_command(welcome.command(name="status", description="Xem cấu hình lời chào"))
     async def welcome_status(self, ctx):
         await self.show_welcome(ctx)
 
-    @welcome.command(name="set", description="Chọn kênh và lời chào; tự bật gửi lời chào")
+    @discord_command(welcome.command(name="set", description="Chọn kênh và lời chào; tự bật gửi lời chào"))
     @app_commands.describe(message="Biến: {member}, {username}, {server}, {count}")
     async def welcome_set(self, ctx, channel: discord.TextChannel, *, message: str = DEFAULT_WELCOME):
         validate_template(message)
@@ -114,12 +114,12 @@ class Community(commands.Cog):
         await asyncio.to_thread(self.service.set_welcome, ctx.guild.id, ctx.author.id, channel.id, message)
         await ctx.send(f"Đã bật lời chào tại {channel.mention}. Dùng /welcome test để gửi thử.", ephemeral=True)
 
-    @welcome.command(name="disable", description="Tắt lời chào; giữ cấu hình đã lưu")
+    @discord_command(welcome.command(name="disable", description="Tắt lời chào; giữ cấu hình đã lưu"))
     async def welcome_disable(self, ctx):
         await asyncio.to_thread(self.service.disable_welcome, ctx.guild.id, ctx.author.id)
         await ctx.send("Đã tắt lời chào.", ephemeral=True)
 
-    @welcome.command(name="test", description="Gửi lời chào thử vào kênh đã cấu hình")
+    @discord_command(welcome.command(name="test", description="Gửi lời chào thử vào kênh đã cấu hình"))
     async def welcome_test(self, ctx):
         cfg = await asyncio.to_thread(self.service.settings, ctx.guild.id)
         if not cfg["welcome_enabled"]:

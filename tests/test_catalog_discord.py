@@ -69,7 +69,7 @@ class CatalogInteractionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_price_stock_and_restock_update_published_message_only(self):
         self.db.add_product(1, 9, 'KEY', 'Fixed', '', 10000, 1)
-        item = self.service.save_entry(1, 9, self.section, {'title':'Fixed', 'kind':'product', 'sku':'KEY'})
+        self.service.save_entry(1, 9, self.section, {'title':'Fixed', 'kind':'product', 'sku':'KEY'})
         section = self.service.section(1, self.section)
         self.service.published(1, self.section, 100, 300, section['revision'], section)
         self.service.save_entry(1, 9, self.section, {'title':'Draft', 'kind':'inquiry'})

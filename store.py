@@ -1,7 +1,6 @@
 import asyncio
 import io
 import logging
-import os
 import time
 
 import discord
@@ -14,7 +13,7 @@ from network_health import BackgroundBackoff, temporary_dns_error
 from manual_payment import BankDetails, manual_qr
 from store_tickets import TicketManager
 from ticket_rooms import RoomManager, SalesControls
-from diagnostics import begin_command, interaction_context, unwrap_error
+from diagnostics import begin_command, discord_command, interaction_context, unwrap_error
 
 log = logging.getLogger(__name__)
 STATUS = {"pending": "Chờ thanh toán", "paid": "Đã thanh toán", "fulfilling": "Đang xử lý",
@@ -130,8 +129,8 @@ def payment_message(order):
 
 
 class BuyModal(discord.ui.Modal, title="Đặt hàng"):
-    sku = discord.ui.TextInput(label="Mã SKU", max_length=32)
-    quantity = discord.ui.TextInput(label="Số lượng", default="1", max_length=3)
+    sku: discord.ui.TextInput["BuyModal"] = discord.ui.TextInput(label="Mã SKU", max_length=32)
+    quantity: discord.ui.TextInput["BuyModal"] = discord.ui.TextInput(label="Số lượng", default="1", max_length=3)
 
     def __init__(self, cog):
         super().__init__()
@@ -151,7 +150,7 @@ class BuyModal(discord.ui.Modal, title="Đặt hàng"):
             order, warning = await self.cog.place_order(interaction.guild_id, interaction.user.id,
                                                        self.sku.value, quantity, channel=interaction.channel_id)
             warning += await self.cog.ticket_delivery(interaction.guild, order)
-            await interaction.followup.send(content=warning or None, **payment_message(order), ephemeral=True)
+            await interaction.followup.send(content=warning or discord.utils.MISSING, **payment_message(order), ephemeral=True)
         except StoreError as exc:
             log.warning("purchase.rejected reason=%s", exc)
             await interaction.followup.send(str(exc), ephemeral=True)
@@ -348,23 +347,23 @@ class Store(commands.Cog):
     async def staff_group(self, ctx):
         await ctx.send("Dùng `!staff help` để xem hướng dẫn cho nhân viên shop.")
 
-    @staff_group.command(name="help")
+    @discord_command(staff_group.command(name="help"))
     async def staff_help(self, ctx):
         from help_content import build_staff_help
         await self.require_staff(ctx)
         await ctx.send(embed=build_staff_help())
 
-    @commands.hybrid_group(name="store", description="Cửa hàng và quản lý đơn", invoke_without_command=True)
+    @discord_command(commands.hybrid_group(name="store", description="Cửa hàng và quản lý đơn", invoke_without_command=True))
     @commands.guild_only()
     async def store(self, ctx):
         await self.private(ctx, "Dùng /store products để xem hàng, /store buy để mua, /store help để xem các lệnh.")
 
-    @store.command(name="help", description="Hướng dẫn cửa hàng")
+    @discord_command(store.command(name="help", description="Hướng dẫn cửa hàng"))
     async def help_command(self, ctx):
         from help_content import build_help
         await self.private(ctx, embed=build_help("store"))
 
-    @store.command(name="configure", description="Chọn role nhân viên và kênh log riêng tư")
+    @discord_command(store.command(name="configure", description="Chọn role nhân viên và kênh log riêng tư"))
     async def configure(self, ctx, staff_role: discord.Role, log_channel: discord.TextChannel):
         await self.require_admin(ctx)
         if staff_role.is_default() or staff_role.managed:
@@ -379,19 +378,19 @@ class Store(commands.Cog):
         await asyncio.to_thread(self.db.configure, ctx.guild.id, ctx.author.id, staff_role.id, log_channel.id)
         await self.private(ctx, "Đã lưu role nhân viên và kênh log cửa hàng.")
 
-    @store.command(name="add", description="Thêm sản phẩm; giá nguyên VND")
+    @discord_command(store.command(name="add", description="Thêm sản phẩm; giá nguyên VND"))
     async def add(self, ctx, sku: str, price: int, stock: int, name: str, description: str = ""):
         await self.require_staff(ctx)
         await asyncio.to_thread(self.db.add_product, ctx.guild.id, ctx.author.id, sku, name, description, price, stock)
         await self.private(ctx, f"Đã thêm SKU {safe(sku.upper())}.")
 
-    @store.command(name="edit", description="Đổi giá, tăng/giảm tồn kho, bật/tắt sản phẩm")
+    @discord_command(store.command(name="edit", description="Đổi giá, tăng/giảm tồn kho, bật/tắt sản phẩm"))
     async def edit(self, ctx, sku: str, price: int | None = None, stock_delta: int = 0, active: bool | None = None):
         await self.require_staff(ctx)
         await asyncio.to_thread(self.db.edit_product, ctx.guild.id, ctx.author.id, sku, price, stock_delta, active)
         await self.private(ctx, "Đã cập nhật sản phẩm. Đơn đã tạo giữ nguyên giá.")
 
-    @store.command(name="products", description="Xem catalog và đặt hàng")
+    @discord_command(store.command(name="products", description="Xem catalog và đặt hàng"))
     async def products(self, ctx, page: int = 1):
         if not 1 <= page <= 10000:
             raise StoreError("Trang từ 1 đến 10000.")
@@ -405,7 +404,7 @@ class Store(commands.Cog):
         embed.add_field(name="Mua hàng", value=sales_hint(await sales_channel(self.db, ctx.guild.id)), inline=False)
         await ctx.send(embed=embed, ephemeral=True)
 
-    @store.command(name="panel", description="Đăng bảng giá tại kênh hiện tại")
+    @discord_command(store.command(name="panel", description="Đăng bảng giá tại kênh hiện tại"))
     async def panel(self, ctx, page: int = 1):
         await self.require_staff(ctx)
         me = ctx.guild.me or await ctx.guild.fetch_member(self.bot.user.id)
@@ -433,7 +432,7 @@ class Store(commands.Cog):
         log.info("panel.published channel=%s products=%s", ctx.channel.id, len(rows))
         await self.private(ctx, "Đã đăng bảng bán hàng công khai.")
 
-    @store.command(name="ticketsetup", description="Admin chọn category tạo ticket mua hàng riêng")
+    @discord_command(store.command(name="ticketsetup", description="Admin chọn category tạo ticket mua hàng riêng"))
     async def ticketsetup(self, ctx, category: discord.CategoryChannel):
         await self.require_admin(ctx)
         settings = await asyncio.to_thread(self.db.settings, ctx.guild.id)
@@ -446,7 +445,7 @@ class Store(commands.Cog):
         await asyncio.to_thread(self.db.configure_tickets, ctx.guild.id, ctx.author.id, category.id)
         await self.private(ctx, "Đã lưu category cho ticket đơn cũ. Dùng /store ticketpanel để đăng panel mua hàng.")
 
-    @store.command(name="ticketpanel", description="Đăng panel mở kênh mua hàng/bảo hành, lưu kênh mặc định")
+    @discord_command(store.command(name="ticketpanel", description="Đăng panel mở kênh mua hàng/bảo hành, lưu kênh mặc định"))
     @app_commands.choices(kind=[app_commands.Choice(name="Mua hàng", value="sales"),
                                app_commands.Choice(name="Bảo hành", value="warranty")])
     async def ticketpanel(self, ctx, kind: str = "sales", channel: discord.TextChannel | None = None,
@@ -457,19 +456,19 @@ class Store(commands.Cog):
         target = await self.rooms.publish(ctx, kind, channel, category)
         await self.private(ctx, f"Đã đăng/cập nhật panel tại {target.mention} và lưu kênh mặc định cho loại {kind}.")
 
-    @store.command(name="ticket", description="Mở hoặc lấy lại ticket cho đơn hàng có sẵn")
+    @discord_command(store.command(name="ticket", description="Mở hoặc lấy lại ticket cho đơn hàng có sẵn"))
     async def ticket(self, ctx, code: str):
         order = await self.owned_order(ctx, code)
         channel = await self.tickets.open(ctx.guild, order)
         await self.private(ctx, f"Ticket của đơn: {channel.mention}")
 
-    @store.command(name="ticketclose", description="Nhân viên đóng ticket hiện tại sau khi xử lý xong đơn")
+    @discord_command(store.command(name="ticketclose", description="Nhân viên đóng ticket hiện tại sau khi xử lý xong đơn"))
     async def ticketclose(self, ctx):
         await self.require_staff(ctx)
         await self.tickets.close(ctx.guild, ctx.channel, ctx.author.id)
         await self.private(ctx, "Đã đóng ticket, giữ lại lịch sử và thông tin đơn.")
 
-    @store.command(name="buy", description="Đặt sản phẩm và nhận thanh toán riêng tư")
+    @discord_command(store.command(name="buy", description="Đặt sản phẩm và nhận thanh toán riêng tư"))
     async def buy(self, ctx, sku: str, quantity: int = 1):
         if not ctx.interaction:
             await self.private(ctx, "Đang tạo đơn hàng của bạn…")  # Verify DM delivery before reserving stock.
@@ -477,12 +476,12 @@ class Store(commands.Cog):
         message += await self.ticket_delivery(ctx.guild, order)
         await self.private(ctx, message, **payment_message(order))
 
-    @store.command(name="orders", description="Xem các đơn của bạn")
+    @discord_command(store.command(name="orders", description="Xem các đơn của bạn"))
     async def orders(self, ctx, page: int = 1):
         rows = await asyncio.to_thread(self.db.list_orders, ctx.guild.id, ctx.author.id, max(1, min(page, 10000)))
         await self.private(ctx, self.order_lines(rows))
 
-    @store.command(name="allorders", description="Nhân viên xem tất cả đơn trong server")
+    @discord_command(store.command(name="allorders", description="Nhân viên xem tất cả đơn trong server"))
     async def allorders(self, ctx, page: int = 1):
         await self.require_staff(ctx)
         rows = await asyncio.to_thread(self.db.list_orders, ctx.guild.id, None, max(1, min(page, 10000)))
@@ -493,7 +492,7 @@ class Store(commands.Cog):
         return "\n".join(f"`{r['code']}` · {safe(r['name'][:40])} ×{r['quantity']} · "
                          f"{money(r['total'])} · {STATUS[r['status']]} | CK: {safe(r.get('description') or '-')}" for r in rows) or "Chưa có đơn."
 
-    @store.command(name="order", description="Xem và đối soát trạng thái đơn")
+    @discord_command(store.command(name="order", description="Xem và đối soát trạng thái đơn"))
     @commands.cooldown(1, 10, commands.BucketType.member)
     async def order(self, ctx, code: str):
         order = await self.owned_order(ctx, code)
@@ -506,7 +505,7 @@ class Store(commands.Cog):
                 warning = "Chưa kết nối được payOS; dưới đây là trạng thái đang lưu."
         await self.private(ctx, warning, **payment_message(order))
 
-    @store.command(name="payment", description="Lấy lại QR/link của cùng một đơn")
+    @discord_command(store.command(name="payment", description="Lấy lại QR/link của cùng một đơn"))
     @commands.cooldown(1, 10, commands.BucketType.member)
     async def payment(self, ctx, code: str):
         order = await self.owned_order(ctx, code)
@@ -521,7 +520,7 @@ class Store(commands.Cog):
             order = await self.payments.ensure_payment(order)
         await self.private(ctx, **payment_message(order))
 
-    @store.command(name="cancel", description="Hủy đơn chưa thanh toán và trả kho khi xác minh an toàn")
+    @discord_command(store.command(name="cancel", description="Hủy đơn chưa thanh toán và trả kho khi xác minh an toàn"))
     async def cancel(self, ctx, code: str):
         order = await self.owned_order(ctx, code)
         if order["provider"] == "manual":
@@ -532,35 +531,35 @@ class Store(commands.Cog):
         order = await asyncio.to_thread(self.db.order, order["code"])
         await self.private(ctx, embed=order_embed(order))
 
-    @store.command(name="paid", description="Nhân viên xác nhận đã nhận tiền cho đơn manual")
+    @discord_command(store.command(name="paid", description="Nhân viên xác nhận đã nhận tiền cho đơn manual"))
     async def paid(self, ctx, code: str):
         await self.require_staff(ctx)
         order = await self.owned_order(ctx, code)
         await asyncio.to_thread(self.db.manual_paid, order["code"], ctx.guild.id, ctx.author.id)
         await self.private(ctx, "Đã xác nhận thanh toán thủ công, có ghi audit người thực hiện.")
 
-    @store.command(name="process", description="Nhận xử lý đơn đã thanh toán")
+    @discord_command(store.command(name="process", description="Nhận xử lý đơn đã thanh toán"))
     async def process(self, ctx, code: str):
         await self.require_staff(ctx)
         order = await self.owned_order(ctx, code)
         await asyncio.to_thread(self.db.advance, order["code"], ctx.guild.id, ctx.author.id, "fulfilling")
         await self.private(ctx, "Đã chuyển sang Đang xử lý.")
 
-    @store.command(name="complete", description="Xác nhận đã giao hàng/xong dịch vụ")
+    @discord_command(store.command(name="complete", description="Xác nhận đã giao hàng/xong dịch vụ"))
     async def complete(self, ctx, code: str):
         await self.require_staff(ctx)
         order = await self.owned_order(ctx, code)
         await asyncio.to_thread(self.db.advance, order["code"], ctx.guild.id, ctx.author.id, "completed")
         await self.private(ctx, "Đã hoàn thành đơn.")
 
-    @store.command(name="revenue", description="Tổng tiền nhận và đơn hoàn thành")
+    @discord_command(store.command(name="revenue", description="Tổng tiền nhận và đơn hoàn thành"))
     async def revenue(self, ctx):
         await self.require_staff(ctx)
         data = await asyncio.to_thread(self.db.revenue, ctx.guild.id)
         await self.private(ctx, f"Đơn đã thanh toán: {data['orders']}\nTổng tiền ghi nhận: {money(data['collected'])}\n"
                            f"Giá trị đơn hoàn thành: {money(data['completed'])}\nChưa trừ phí, chi phí hoặc hoàn tiền.")
 
-    @store.command(name="resolve", description="Admin đóng đơn lỗi quá hạn sau khi xác nhận không nhận tiền")
+    @discord_command(store.command(name="resolve", description="Admin đóng đơn lỗi quá hạn sau khi xác nhận không nhận tiền"))
     async def resolve(self, ctx, code: str, *, note: str):
         await self.require_admin(ctx)
         order = await self.owned_order(ctx, code)
@@ -634,7 +633,6 @@ class Store(commands.Cog):
                     try:
                         channel = self.bot.get_channel(settings["log_channel_id"]) or await self.bot.fetch_channel(settings["log_channel_id"])
                         # Recheck privacy: permissions may have changed since configuration.
-                        guild = channel.guild
                         if channel.guild.id == row["guild_id"] and private_log(channel, settings.get("staff_role_id"), self.bot.user.id):
                             await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
                         else:
