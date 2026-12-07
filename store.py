@@ -12,8 +12,8 @@ from store_db import open_store, StoreError, DatabaseUnavailable
 from network_health import BackgroundBackoff, temporary_dns_error
 from manual_payment import BankDetails, manual_qr
 from store_tickets import TicketManager
-from ticket_rooms import RoomManager, SalesControls
-from diagnostics import begin_command, discord_command, interaction_context, unwrap_error
+from ticket_rooms import RoomManager
+from diagnostics import begin_command, discord_command, unwrap_error
 
 log = logging.getLogger(__name__)
 STATUS = {"pending": "Chờ thanh toán", "paid": "Đã thanh toán", "fulfilling": "Đang xử lý",
@@ -47,16 +47,6 @@ def sales_hint(channel_id):
 async def sales_channel(db, guild_id):
     panel = await asyncio.to_thread(db.ticket_panel, guild_id, "sales")
     return panel["channel_id"] if panel else None
-
-
-def storefront_embed(page, rows, sales_channel_id):
-    description = sales_hint(sales_channel_id)
-    embed = discord.Embed(title=f"Cửa hàng — trang {page}", description=description, color=discord.Color.green())
-    for row in rows:
-        embed.add_field(name=f"{row['sku']} · {safe(row['name'])}"[:256],
-                        value=f"{money(row['price'])} · Còn {row['stock']}", inline=False)
-    embed.set_footer(text="Giá và tồn kho tự cập nhật. Bot kiểm tra lại khi đặt hàng.")
-    return embed
 
 
 def private_log(channel, staff_role_id, bot_id):
@@ -128,51 +118,6 @@ def payment_message(order):
     return kwargs
 
 
-class BuyModal(discord.ui.Modal, title="Đặt hàng"):
-    sku: discord.ui.TextInput["BuyModal"] = discord.ui.TextInput(label="Mã SKU", max_length=32)
-    quantity: discord.ui.TextInput["BuyModal"] = discord.ui.TextInput(label="Số lượng", default="1", max_length=3)
-
-    def __init__(self, cog):
-        super().__init__()
-        self.cog = cog
-
-    async def on_submit(self, interaction: discord.Interaction):
-        interaction_context(interaction)
-        log.info("purchase.modal_submitted")
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        try:
-            if not interaction.guild_id:
-                raise StoreError("Hãy đặt hàng trong server.")
-            try:
-                quantity = int(self.quantity.value)
-            except ValueError as exc:
-                raise StoreError("Số lượng phải là số nguyên.") from exc
-            order, warning = await self.cog.place_order(interaction.guild_id, interaction.user.id,
-                                                       self.sku.value, quantity, channel=interaction.channel_id)
-            warning += await self.cog.ticket_delivery(interaction.guild, order)
-            await interaction.followup.send(content=warning or discord.utils.MISSING, **payment_message(order), ephemeral=True)
-        except StoreError as exc:
-            log.warning("purchase.rejected reason=%s", exc)
-            await interaction.followup.send(str(exc), ephemeral=True)
-        except Exception:
-            log.exception("Buy modal failed")
-            await interaction.followup.send("Có lỗi. Dùng /store orders kiểm tra trước khi đặt lại.", ephemeral=True)
-
-
-class Storefront(discord.ui.View):
-    def __init__(self, cog):
-        super().__init__(timeout=None)
-        self.cog = cog
-
-    @discord.ui.button(label="Mua sản phẩm", style=discord.ButtonStyle.green, custom_id="manageandstore:buy:v1")
-    async def buy(self, interaction: discord.Interaction, button: discord.ui.Button):
-        interaction_context(interaction)
-        log.info("purchase.panel_clicked")
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        channel_id = await sales_channel(self.cog.db, interaction.guild_id)
-        await interaction.followup.send(sales_hint(channel_id), ephemeral=True)
-
-
 class Store(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -182,31 +127,27 @@ class Store(commands.Cog):
         self.buy_cooldowns = {}
         self.maintenance_backoff = BackgroundBackoff(30)
         self.notify_backoff = BackgroundBackoff(15)
-        self.front = Storefront(self)
         self.tickets = TicketManager(self)
         self.rooms = RoomManager(self)
         log.info("store.initialized backend=%s payment_provider=%s", type(self.db).__name__, self.payments.mode)
 
     async def cog_load(self):
         await self.payments.start()
-        self.bot.add_view(self.front)
         self.bot.add_view(self.tickets.controls)
         for panel in self.rooms.panels.values():
             self.bot.add_view(panel)
-        self.sales_controls = SalesControls(self.rooms)
-        self.bot.add_view(self.sales_controls)
+        self.bot.add_view(self.rooms.close_controls)
         self.maintenance.start()
         self.notify.start()
-        log.info("store.loaded persistent_views=5 maintenance_interval=30 notification_interval=15")
+        log.info("store.loaded persistent_views=4 maintenance_interval=30 notification_interval=15")
 
     async def cog_unload(self):
         self.maintenance.cancel()
         self.notify.cancel()
-        self.front.stop()
         self.tickets.controls.stop()
         for panel in self.rooms.panels.values():
             panel.stop()
-        self.sales_controls.stop()
+        self.rooms.close_controls.stop()
         await self.payments.close()
         log.info("store.unloaded")
 
@@ -356,7 +297,7 @@ class Store(commands.Cog):
     @discord_command(commands.hybrid_group(name="store", description="Cửa hàng và quản lý đơn", invoke_without_command=True))
     @commands.guild_only()
     async def store(self, ctx):
-        await self.private(ctx, "Dùng /store products để xem hàng, /store buy để mua, /store help để xem các lệnh.")
+        await self.private(ctx, "Xem bảng giá rồi bấm nút mở ticket mua hàng, hoặc dùng /store help để xem hướng dẫn.")
 
     @discord_command(store.command(name="help", description="Hướng dẫn cửa hàng"))
     async def help_command(self, ctx):
@@ -377,60 +318,6 @@ class Store(commands.Cog):
             raise StoreError("Bot cần xem kênh, gửi tin và Embed Links trong kênh log.")
         await asyncio.to_thread(self.db.configure, ctx.guild.id, ctx.author.id, staff_role.id, log_channel.id)
         await self.private(ctx, "Đã lưu role nhân viên và kênh log cửa hàng.")
-
-    @discord_command(store.command(name="add", description="Thêm sản phẩm; giá nguyên VND"))
-    async def add(self, ctx, sku: str, price: int, stock: int, name: str, description: str = ""):
-        await self.require_staff(ctx)
-        await asyncio.to_thread(self.db.add_product, ctx.guild.id, ctx.author.id, sku, name, description, price, stock)
-        await self.private(ctx, f"Đã thêm SKU {safe(sku.upper())}.")
-
-    @discord_command(store.command(name="edit", description="Đổi giá, tăng/giảm tồn kho, bật/tắt sản phẩm"))
-    async def edit(self, ctx, sku: str, price: int | None = None, stock_delta: int = 0, active: bool | None = None):
-        await self.require_staff(ctx)
-        await asyncio.to_thread(self.db.edit_product, ctx.guild.id, ctx.author.id, sku, price, stock_delta, active)
-        await self.private(ctx, "Đã cập nhật sản phẩm. Đơn đã tạo giữ nguyên giá.")
-
-    @discord_command(store.command(name="products", description="Xem catalog và đặt hàng"))
-    async def products(self, ctx, page: int = 1):
-        if not 1 <= page <= 10000:
-            raise StoreError("Trang từ 1 đến 10000.")
-        rows = await asyncio.to_thread(self.db.products, ctx.guild.id, page)
-        embed = discord.Embed(title=f"Cửa hàng — trang {page}", color=discord.Color.green())
-        for row in rows:
-            embed.add_field(name=f"{row['sku']} · {safe(row['name'])}"[:256],
-                value=f"{money(row['price'])} · Còn {row['stock']}\n{safe(row['description'][:180])}", inline=False)
-        if not rows:
-            embed.description = "Chưa có sản phẩm ở trang này."
-        embed.add_field(name="Mua hàng", value=sales_hint(await sales_channel(self.db, ctx.guild.id)), inline=False)
-        await ctx.send(embed=embed, ephemeral=True)
-
-    @discord_command(store.command(name="panel", description="Đăng bảng giá tại kênh hiện tại"))
-    async def panel(self, ctx, page: int = 1):
-        await self.require_staff(ctx)
-        me = ctx.guild.me or await ctx.guild.fetch_member(self.bot.user.id)
-        missing = panel_permissions(ctx.channel, me)
-        if missing:
-            log.warning("panel.permissions_missing channel=%s permissions=%s", ctx.channel.id, missing)
-            raise StoreError("Chưa đăng được panel. Bot thiếu: " + ", ".join(missing) +
-                             ". Vào Chỉnh sửa kênh → Quyền → chọn bot và bật các quyền trên, rồi chạy lại /store panel.")
-        page = max(1, min(page, 10000))
-        rows = await asyncio.to_thread(self.db.products, ctx.guild.id, page)
-        sales_id = await sales_channel(self.db, ctx.guild.id)
-        embed = storefront_embed(page, rows, sales_id)
-        try:
-            log.info("panel.publishing channel=%s page=%s products=%s ticket_enabled=%s", ctx.channel.id,
-                     page, len(rows), bool(sales_id))
-            message = await ctx.channel.send(embed=embed)
-        except discord.Forbidden as exc:
-            raise StoreError("Discord từ chối đăng panel (50013). Kiểm tra quyền ghi đè của bot tại kênh/category: "
-                             "View Channel, Send Messages, Embed Links; nếu là luồng, kiểm tra quyền gửi và trạng thái khóa luồng.") from exc
-        dashboard = self.bot.get_cog("Dashboard")
-        if dashboard:
-            snapshot = {"page": page, "sales_channel_id": sales_id,
-                        "rows": [{k: row[k] for k in ("guild_id", "sku", "name", "price", "stock", "active")} for row in rows]}
-            await asyncio.to_thread(dashboard.catalog.service.track_storefront, ctx.guild.id, ctx.channel.id, message.id, snapshot)
-        log.info("panel.published channel=%s products=%s", ctx.channel.id, len(rows))
-        await self.private(ctx, "Đã đăng bảng bán hàng công khai.")
 
     @discord_command(store.command(name="ticketsetup", description="Admin chọn category tạo ticket mua hàng riêng"))
     async def ticketsetup(self, ctx, category: discord.CategoryChannel):
@@ -462,19 +349,14 @@ class Store(commands.Cog):
         channel = await self.tickets.open(ctx.guild, order)
         await self.private(ctx, f"Ticket của đơn: {channel.mention}")
 
-    @discord_command(store.command(name="ticketclose", description="Nhân viên đóng ticket hiện tại sau khi xử lý xong đơn"))
+    @discord_command(store.command(name="ticketclose", description="Nhân viên đóng ticket hiện tại, xuất transcript và xóa kênh"))
     async def ticketclose(self, ctx):
         await self.require_staff(ctx)
         await self.tickets.close(ctx.guild, ctx.channel, ctx.author.id)
-        await self.private(ctx, "Đã đóng ticket, giữ lại lịch sử và thông tin đơn.")
-
-    @discord_command(store.command(name="buy", description="Đặt sản phẩm và nhận thanh toán riêng tư"))
-    async def buy(self, ctx, sku: str, quantity: int = 1):
-        if not ctx.interaction:
-            await self.private(ctx, "Đang tạo đơn hàng của bạn…")  # Verify DM delivery before reserving stock.
-        order, message = await self.place_order(ctx.guild.id, ctx.author.id, sku, quantity, channel=ctx.channel.id)
-        message += await self.ticket_delivery(ctx.guild, order)
-        await self.private(ctx, message, **payment_message(order))
+        try:
+            await self.private(ctx, "Đã xuất transcript vào kênh log và xóa kênh ticket.")
+        except discord.NotFound:
+            pass
 
     @discord_command(store.command(name="orders", description="Xem các đơn của bạn"))
     async def orders(self, ctx, page: int = 1):

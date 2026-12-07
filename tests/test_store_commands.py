@@ -39,7 +39,7 @@ class StoreCommandTests(unittest.IsolatedAsyncioTestCase):
     async def test_slash_commands_register_without_connecting_discord(self):
         command = self.bot.tree.get_command("store")
         names = {c.name for c in command.commands}
-        self.assertTrue({"buy", "products", "panel", "configure", "order", "payment", "complete",
+        self.assertTrue({"configure", "order", "payment", "complete",
                          "ticketsetup", "ticket", "ticketclose", "ticketpanel"} <= names)
         payload = command.to_dict(self.bot.tree)
         self.assertEqual(payload["name"], "store")
@@ -58,7 +58,7 @@ class StoreCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(len(embed), 6000)
         for field in embed.fields:
             self.assertLessEqual(len(field.value), 1024)
-        self.assertIn("!store paid", embed.fields[1].value)
+        self.assertIn("!order new", embed.fields[0].value)
 
     async def test_buyer_cannot_read_other_buyers_order(self):
         order = self.store.db.reserve(1, 10, "TEST", 1, "manual")

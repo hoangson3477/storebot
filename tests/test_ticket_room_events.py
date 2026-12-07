@@ -38,7 +38,7 @@ class TicketRoomEventTests(unittest.IsolatedAsyncioTestCase):
         first = await self.manager.open(self.guild, self.buyer, 'sales', self.cfg)
         second = await self.manager.open(self.guild, self.buyer, 'sales', self.cfg)
         self.assertIs(first, second)
-        self.assertIn("manageandstore:room:buy:v1", [button.custom_id for button in self.channel.send.call_args.kwargs["view"].children])
+        self.assertIn("manageandstore:room:close:v1", [button.custom_id for button in self.channel.send.call_args.kwargs["view"].children])
         self.guild.create_text_channel.assert_awaited_once()
         self.assertEqual(self.db.list_orders(1), [])
         self.assertEqual(self.db.products(1)[0]['stock'], 5)

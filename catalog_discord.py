@@ -4,7 +4,6 @@ import logging
 
 import discord
 
-from diagnostics import interaction_context
 from store_db import StoreError
 
 log = logging.getLogger(__name__)
@@ -13,68 +12,11 @@ log = logging.getLogger(__name__)
 def price_label(entry, product=None):
     from store import money
     if entry['kind'] == 'product':
-        return money(product['price']) if product and product['active'] else 'Tạm ngừng bán'
+        return money(product['price']) if product and product.get('price') else 'Liên hệ báo giá'
     low, high = entry['price_min'], entry['price_max']
     if low is not None:
         return (f"{money(low)} – {money(high)}" if high is not None and high != low else f"Từ {money(low)}") + ' · giá tham khảo'
     return 'Trao đổi để báo giá'
-
-
-class CatalogOrderButton(discord.ui.DynamicItem[discord.ui.Button],
-                         template=r'manageandstore:catalog:order:(?P<section>[0-9a-f]{16}):(?P<entry>[0-9a-f]{16}):(?P<sku>[A-Za-z0-9_-]{1,32})'):
-    def __init__(self, section_id, entry_id, sku):
-        self.section_id, self.entry_id, self.sku = section_id, entry_id, sku
-        super().__init__(discord.ui.Button(label='Đặt sản phẩm này', style=discord.ButtonStyle.green,
-                         custom_id=f'manageandstore:catalog:order:{section_id}:{entry_id}:{sku}'))
-
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        return cls(match['section'], match['entry'], match['sku'])
-
-    async def callback(self, interaction):
-        await interaction.response.send_modal(CatalogBuyModal(self.section_id, self.entry_id, self.sku))
-
-
-class CatalogBuyModal(discord.ui.Modal, title='Đặt sản phẩm trong ticket'):
-    quantity: discord.ui.TextInput['CatalogBuyModal'] = discord.ui.TextInput(label='Số lượng', default='1', min_length=1, max_length=3)
-
-    def __init__(self, section_id, entry_id, sku):
-        super().__init__(timeout=300)
-        self.section_id, self.entry_id, self.sku = section_id, entry_id, sku
-        self.title = f'Đặt {sku}'[:45]
-
-    async def on_submit(self, interaction):
-        interaction_context(interaction)
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        try:
-            dashboard = interaction.client.get_cog('Dashboard')
-            if not dashboard or not interaction.guild:
-                raise StoreError('Tính năng chưa sẵn sàng. Thử lại sau.')
-            section, entry = await dashboard.catalog.entry(interaction.guild_id, self.section_id, self.entry_id)
-            if entry['kind'] != 'product':
-                raise StoreError('Mục này cần trao đổi với nhân viên để báo giá.')
-            if entry['sku'] != self.sku:
-                raise StoreError('Mục đã đổi sang sản phẩm khác. Chọn lại tại panel mới nhất trước khi đặt.')
-            try:
-                quantity = int(self.quantity.value)
-            except ValueError:
-                raise StoreError('Số lượng phải là số nguyên.') from None
-            cog = dashboard.catalog.cog
-            ticket = await asyncio.to_thread(cog.db.ticket, interaction.guild_id, channel=interaction.channel_id)
-            if not ticket:
-                raise StoreError('Đặt hàng trong ticket mua hàng của bạn.')
-            order, warning = await cog.place_order(interaction.guild_id, interaction.user.id, entry['sku'], quantity,
-                                                    channel=interaction.channel_id)
-            warning += await cog.ticket_delivery(interaction.guild, order)
-            from store import payment_message
-            await interaction.followup.send(warning, **payment_message(order), ephemeral=True)
-            log.info('catalog.order_created order=%s section=%s entry=%s', order['code'], self.section_id, self.entry_id)
-        except StoreError as exc:
-            log.warning('catalog.purchase_rejected reason=%s', exc)
-            await interaction.followup.send(str(exc), ephemeral=True)
-        except Exception:
-            log.exception('catalog.purchase_failed')
-            await interaction.followup.send(f'Có lỗi xử lý. Mã tra log: {interaction.id}. Kiểm tra /store orders trước khi đặt lại.', ephemeral=True)
 
 
 class CatalogView(discord.ui.View):
@@ -114,9 +56,6 @@ class CatalogManager:
         for entry in section['entries']:
             product = {key: entry.get('live_' + key) for key in ('active', 'price', 'stock')}
             value = price_label(entry, product)
-            if entry['kind'] == 'product' and product['active']:
-                stock = f"Còn {product['stock']}" if product['stock'] else "Hết hàng"
-                value += f" · {stock} · SKU `{entry['sku']}`"
             if entry['description']:
                 value += '\n' + safe(entry['description'])[:145]
             embed.add_field(name=safe(entry['title'])[:100], value=value[:220], inline=False)
@@ -124,20 +63,19 @@ class CatalogManager:
         return embed
 
     async def sync_panels(self, bot):
-        from store import storefront_embed
         async with self.lock:
             updates = await asyncio.to_thread(self.service.pending_panels)
             for panel, snapshot in updates:
                 message_id = panel['message_id']
                 if not bot.get_guild(panel['guild_id']):
                     continue
+                if not panel['section_id']:
+                    await asyncio.to_thread(self.service.panel_synced, message_id, None)
+                    continue
                 try:
                     channel = bot.get_partial_messageable(panel['channel_id'], guild_id=panel['guild_id'])
                     message = channel.get_partial_message(message_id)
-                    if panel['section_id']:
-                        embed = self.render(snapshot)
-                    else:
-                        embed = storefront_embed(snapshot['page'], snapshot['rows'], snapshot['sales_channel_id'])
+                    embed = self.render(snapshot)
                     await message.edit(embed=embed, view=None, allowed_mentions=discord.AllowedMentions.none())
                 except discord.NotFound:
                     snapshot = None

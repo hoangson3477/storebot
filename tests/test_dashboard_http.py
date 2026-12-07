@@ -11,6 +11,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from catalog_service import CatalogService
 from community_service import CommunityService
 from dashboard import Dashboard
+from order_service import OrderService
 from store_db import StoreDB
 
 
@@ -23,6 +24,8 @@ class DashboardHTTPTests(unittest.IsolatedAsyncioTestCase):
         service.initialize()
         community = CommunityService(self.db)
         community.initialize()
+        self.order_service = OrderService(self.db)
+        self.order_service.initialize()
         self.member = SimpleNamespace(id=9, display_name='Admin', guild_permissions=discord.Permissions(administrator=True))
         self.channel, self.category = Mock(spec=discord.TextChannel), Mock(spec=discord.CategoryChannel)
         self.channel.id, self.channel.name = 5001, 'acc-lienquan'
@@ -35,7 +38,8 @@ class DashboardHTTPTests(unittest.IsolatedAsyncioTestCase):
                               get_guild=lambda guild: self.guild if guild == 1 else None)
         store = SimpleNamespace(db=self.db, rooms=SimpleNamespace(category=AsyncMock(return_value=(self.category, None, self.member))))
         with patch.dict('os.environ', {'WEB_ENABLED':'false', 'WEB_ALLOW_PUBLIC_HTTP':'false', 'WEB_PUBLIC_URL':'http://localhost:8080'}):
-            self.dashboard = Dashboard(bot, store, SimpleNamespace(service=community), service)
+            self.dashboard = Dashboard(bot, store, SimpleNamespace(service=community), service,
+                                       orders=SimpleNamespace(service=self.order_service, refresh_queue=AsyncMock()))
         self.client = TestClient(TestServer(self.dashboard.application()), cookie_jar=CookieJar(unsafe=True))
         await self.client.start_server()
         self.dashboard.origin = str(self.client.make_url('/')).rstrip('/')
@@ -119,22 +123,26 @@ class DashboardHTTPTests(unittest.IsolatedAsyncioTestCase):
         response = await self.client.post('/api/logout', json={}, headers=headers)
         self.assertEqual(response.status, 200)
 
-    async def test_order_pages_and_late_confirmation(self):
+    async def test_order_pages_claim_complete_and_order_channels(self):
         headers = await self.login()
-        self.db.add_product(1, 9, 'KEY', 'License', '', 10000, 12)
-        for buyer in range(11):
-            self.db.reserve(1, buyer + 10, 'KEY', 1, 'manual', ttl=-1)
-        self.db.maintenance()
+        created = []
+        for idx in range(11):
+            order = self.order_service.create_order(1, 5001, buyer_id=10 + idx, seller_id=9, title=f'Order {idx}')
+            self.order_service.set_amount(1, order['code'], 9, 45000)
+            created.append(order)
         first = await (await self.client.get('/api/orders?page=1')).json()
         last = await (await self.client.get('/api/orders?page=2')).json()
         self.assertEqual((first['total'], len(first['items']), len(last['items'])), (11, 10, 1))
-        order = last['items'][0]
-        self.assertNotIn(order, first['items'])
-        self.assertEqual(order['status'], 'review')
-        response = await self.client.post(f"/api/orders/{order['code']}/paid", headers=headers, json={})
-        self.assertEqual(response.status, 200)
-        self.assertEqual(self.db.order(order['code'])['status'], 'paid')
+        code = created[0]['code']
+        self.assertEqual((await self.client.post(f'/api/orders/{code}/claim', headers=headers, json={})).status, 200)
+        self.assertEqual(self.order_service.get_order(1, code)['status'], 'claimed')
+        self.assertEqual((await self.client.post(f'/api/orders/{code}/complete', headers=headers, json={})).status, 200)
+        self.assertEqual(self.order_service.get_order(1, code)['status'], 'completed')
         self.assertEqual((await self.client.get('/api/orders?page=0')).status, 400)
+        cfg_res = await self.client.post('/api/order-channels', headers=headers,
+                                         json={'queue_channel_id': '5001', 'feedback_channel_id': '5001'})
+        self.assertEqual(cfg_res.status, 200)
+        self.assertEqual(self.order_service.config(1)['queue_channel_id'], 5001)
 
     async def test_logout_revokes_session(self):
         headers = await self.login()

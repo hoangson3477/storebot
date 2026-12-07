@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock
 
 from catalog_service import CatalogService
-from catalog_discord import CatalogManager, CatalogBuyModal, CatalogOrderButton
+from catalog_discord import CatalogManager
 from store_db import StoreDB
 
 
@@ -54,20 +54,7 @@ class CatalogInteractionTests(unittest.IsolatedAsyncioTestCase):
         self.cog.rooms.open.assert_not_awaited()
         self.assertEqual(self.db.list_orders(1), [])
 
-    async def test_stock_button_does_not_silently_switch_to_new_sku(self):
-        self.db.add_product(1, 9, 'OLD', 'Old', '', 10000, 1)
-        self.db.add_product(1, 9, 'NEW', 'New', '', 20000, 1)
-        entry = self.service.save_entry(1, 9, self.section, {'title':'Fixed', 'kind':'product', 'sku':'OLD'})
-        button = CatalogOrderButton(self.section, entry, 'OLD')
-        self.assertLessEqual(len(button.item.custom_id), 100)
-        modal = CatalogBuyModal(self.section, entry, 'OLD')
-        self.service.save_entry(1, 9, self.section, {'title':'Fixed', 'kind':'product', 'sku':'NEW'}, entry)
-        self.interaction.client = SimpleNamespace(get_cog=lambda name: SimpleNamespace(catalog=self.manager))
-        await modal.on_submit(self.interaction)
-        self.assertEqual(self.db.list_orders(1), [])
-        self.assertIn('đổi sang sản phẩm', self.interaction.followup.send.call_args.args[0])
-
-    async def test_price_stock_and_restock_update_published_message_only(self):
+    async def test_catalog_sync_updates_published_message_without_stock_or_drafts(self):
         self.db.add_product(1, 9, 'KEY', 'Fixed', '', 10000, 1)
         self.service.save_entry(1, 9, self.section, {'title':'Fixed', 'kind':'product', 'sku':'KEY'})
         section = self.service.section(1, self.section)
@@ -77,30 +64,27 @@ class CatalogInteractionTests(unittest.IsolatedAsyncioTestCase):
         message = bot.get_partial_messageable.return_value.get_partial_message.return_value
         message.edit = AsyncMock()
         self.db.edit_product(1, 9, 'KEY', price=24000)
-        order = self.db.reserve(1, 10, 'KEY', 1, 'manual')
         await self.manager.sync_panels(bot)
         bot.get_partial_messageable.return_value.get_partial_message.assert_called_with(300)
         kwargs = message.edit.call_args.kwargs
         self.assertIn('24.000', kwargs['embed'].fields[1].value)
-        self.assertIn('Hết hàng', kwargs['embed'].fields[1].value)
+        self.assertNotIn('SKU', kwargs['embed'].fields[1].value)
         self.assertIsNone(kwargs['view'])
         self.assertNotIn('Draft', [field.name for field in kwargs['embed'].fields])
         await self.manager.sync_panels(bot)
         message.edit.assert_awaited_once()
-        self.db.manual_cancel(order['code'], 1, 10)
-        await self.manager.sync_panels(bot)
-        self.assertIsNone(message.edit.call_args.kwargs['view'])
-        self.assertIn('Còn 1', message.edit.call_args.kwargs['embed'].fields[1].value)
         self.db.save_ticket_panel(1, 9, 'sales', 900, 200, 901)
         await self.manager.sync_panels(bot)
         self.assertIn('<#900>', message.edit.call_args.kwargs['embed'].fields[-1].value)
 
     async def test_legacy_panel_update_and_retry(self):
-        self.service.track_storefront(1, 100, 301, {'page':1, 'rows':[], 'ticket_enabled':False})
-        self.db.add_product(1, 9, 'KEY', 'Fixed', '', 10000, 1)
+        self.service.save_entry(1, 9, self.section, {'title':'Acc VIP', 'kind':'inquiry', 'price_min':50000})
+        section = self.service.section(1, self.section)
+        self.service.published(1, self.section, 100, 300, section['revision'], section)
         bot = Mock()
         message = bot.get_partial_messageable.return_value.get_partial_message.return_value
         message.edit = AsyncMock(side_effect=[RuntimeError('offline'), None])
+        self.db.save_ticket_panel(1, 9, 'sales', 900, 200, 901)
         with self.assertLogs('catalog_discord', level='ERROR'):
             await self.manager.sync_panels(bot)
         await self.manager.sync_panels(bot)

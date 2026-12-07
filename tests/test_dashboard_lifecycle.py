@@ -16,7 +16,7 @@ class DashboardLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 bot = commands.Bot(command_prefix='!', intents=discord.Intents.default())
                 await bot.__aenter__()
                 try:
-                    for name in ('store', 'community', 'dashboard'):
+                    for name in ('store', 'order_workflow', 'community', 'dashboard'):
                         await bot.load_extension(name)
                     dashboard = bot.get_cog('Dashboard')
                     self.assertIs(dashboard.catalog.service.db, bot.get_cog('Store').db)
@@ -31,7 +31,7 @@ class DashboardLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsNone(bot.get_cog('Dashboard').origin)
                     self.assertIsNotNone(bot.get_cog('Store'))
                     self.assertGreater(len(bot.persistent_views), 0)
-                    for name in ('dashboard', 'community', 'store'):
+                    for name in ('dashboard', 'community', 'order_workflow', 'store'):
                         await bot.unload_extension(name)
                     self.assertEqual(bot.persistent_views, [])
                 finally:

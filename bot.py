@@ -156,6 +156,9 @@ class Bot(commands.Bot):
         log.info("startup.extension_loading extension=store")
         await self.load_extension("store")
         log.info("startup.extension_loaded extension=store")
+        log.info("startup.extension_loading extension=order_workflow")
+        await self.load_extension("order_workflow")
+        log.info("startup.extension_loaded extension=order_workflow")
         log.info("startup.extension_loading extension=community")
         await self.load_extension("community")
         log.info("startup.extension_loaded extension=community")
@@ -178,6 +181,8 @@ class Bot(commands.Bot):
             await self.unload_extension("dashboard")
         if "community" in self.extensions:
             await self.unload_extension("community")
+        if "order_workflow" in self.extensions:
+            await self.unload_extension("order_workflow")
         if "store" in self.extensions:
             await self.unload_extension("store")
         await super().close()

@@ -13,10 +13,11 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from catalog_service import CatalogService, text
-from catalog_discord import CatalogManager, CatalogOrderButton
+from catalog_discord import CatalogManager
 from community_service import validate_autorole, validate_template
 from dashboard_auth import DashboardAuth, public_origin, secure_login_origin
 from diagnostics import context, begin_command, discord_command, unwrap_error
+from order_service import OrderService
 from store_db import StoreError
 
 log = logging.getLogger(__name__)
@@ -33,16 +34,11 @@ def snowflake(value):
     return value
 
 
-def integer(value, label, minimum=0, maximum=1_000_000_000):
-    if type(value) is not int or not minimum <= value <= maximum:
-        raise StoreError(f'{label}: nhập số nguyên từ {minimum} đến {maximum}.')
-    return value
-
-
 def json_safe(value):
     # Discord snowflakes must remain strings in JavaScript (beyond Number.MAX_SAFE_INTEGER).
     if isinstance(value, dict):
-        return {key: str(item) if key.endswith('_id') and type(item) is int else json_safe(item) for key, item in value.items()}
+        return {key: str(item) if (key.endswith('_id') or key == 'claimed_by') and type(item) is int else json_safe(item)
+                for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [json_safe(item) for item in value]
     return value
@@ -57,10 +53,12 @@ async def fetch_guild_channels(guild):
 
 
 class Dashboard(commands.Cog):
-    def __init__(self, bot, store, community, catalog, auth=None):
+    def __init__(self, bot, store, community, catalog, auth=None, orders=None):
         self.bot, self.store, self.community = bot, store, community
         self.catalog = CatalogManager(store, catalog)
         self.auth = auth if auth is not None else DashboardAuth(db=store.db)
+        self.orders_cog = orders
+        self.order_service = orders.service if orders is not None else OrderService(store.db)
         try:
             self.origin = public_origin(os.getenv('WEB_PUBLIC_URL', 'http://localhost:8080'))
         except ValueError:
@@ -76,7 +74,6 @@ class Dashboard(commands.Cog):
 
     async def cog_load(self):
         self.bot.add_view(self.catalog.view)
-        self.bot.add_dynamic_items(CatalogOrderButton)
         if self.enabled and self.origin is not None:
             self.runner = web.AppRunner(self.application(), access_log=None)
             await self.runner.setup()
@@ -87,7 +84,6 @@ class Dashboard(commands.Cog):
                 await self.runner.cleanup()
                 self.runner = None
                 self.catalog.view.stop()
-                self.bot.remove_dynamic_items(CatalogOrderButton)
                 raise
             log.info('dashboard.started port=%s public_login_available=%s', port, self.login_allowed)
         else:
@@ -106,7 +102,6 @@ class Dashboard(commands.Cog):
     async def cog_unload(self):
         self.refresh_panels.cancel()
         self.catalog.view.stop()
-        self.bot.remove_dynamic_items(CatalogOrderButton)
         if self.runner:
             await self.runner.cleanup()
         log.info('dashboard.stopped')
@@ -201,8 +196,6 @@ class Dashboard(commands.Cog):
         app.router.add_post('/api/login', self.login)
         app.router.add_post('/api/logout', self.logout)
         app.router.add_get('/api/state', self.state)
-        app.router.add_get('/api/products', self.products)
-        app.router.add_post('/api/products', self.save_product)
         app.router.add_post('/api/sections', self.save_section)
         app.router.add_post('/api/sections/{section}', self.save_section)
         app.router.add_delete('/api/sections/{section}', self.delete_section)
@@ -211,6 +204,7 @@ class Dashboard(commands.Cog):
         app.router.add_delete('/api/sections/{section}/entries/{entry}', self.delete_entry)
         app.router.add_post('/api/sections/{section}/publish', self.publish)
         app.router.add_post('/api/settings', self.settings)
+        app.router.add_post('/api/order-channels', self.order_channels)
         app.router.add_post('/api/ticket-panel', self.ticket_panel)
         app.router.add_post('/api/welcome', self.welcome)
         app.router.add_post('/api/autoroles', self.autoroles)
@@ -271,43 +265,19 @@ class Dashboard(commands.Cog):
     async def state(self, request):
         guild = request['guild']
         channels, roles = await asyncio.gather(fetch_guild_channels(guild), guild.fetch_roles())
-        cfg, sections, welcome = await asyncio.gather(
+        cfg, sections, welcome, order_cfg = await asyncio.gather(
             asyncio.to_thread(self.store.db.settings, guild.id),
             asyncio.to_thread(self.catalog.service.sections, guild.id),
-            asyncio.to_thread(self.community.service.settings, guild.id))
+            asyncio.to_thread(self.community.service.settings, guild.id),
+            asyncio.to_thread(self.order_service.config, guild.id))
         result = {'csrf': request['session'].csrf, 'guild': {'id': str(guild.id), 'name': guild.name},
-            'user': {'name': request['member'].display_name}, 'settings': cfg, 'sections': sections,
+            'user': {'name': request['member'].display_name}, 'settings': cfg, 'order_channels': order_cfg,
+            'sections': sections,
             'community': {**welcome, 'auto_role_ids': [str(value) for value in welcome['auto_role_ids']]},
             'channels': [{'id': str(ch.id), 'name': ch.name} for ch in channels if isinstance(ch, discord.TextChannel)],
             'categories': [{'id': str(ch.id), 'name': ch.name} for ch in channels if isinstance(ch, discord.CategoryChannel)],
             'roles': [{'id': str(role.id), 'name': role.name} for role in roles if not role.is_default() and not role.managed]}
         return web.json_response(json_safe(result))
-
-    async def products(self, request):
-        try:
-            page = int(request.query.get('page', '1'))
-        except ValueError:
-            raise StoreError('Trang không hợp lệ.') from None
-        integer(page, 'Trang', 1, 10000)
-        return web.json_response(json_safe(await asyncio.to_thread(self.catalog.service.products, request['guild'].id, page)))
-
-    async def save_product(self, request):
-        data = await self.body(request)
-        guild, actor = request['guild'].id, request['member'].id
-        sku = text(data.get('sku'), 'SKU', 32).upper()
-        name = text(data.get('name'), 'Tên sản phẩm', 100)
-        description = text(data.get('description', ''), 'Mô tả', 1000, required=False)
-        price = integer(data.get('price'), 'Giá', 1000)
-        if data.get('edit') is True:
-            delta = integer(data.get('stock_delta', 0), 'Thay đổi kho', -1_000_000, 1_000_000)
-            active = data.get('active', True)
-            if type(active) is not bool:
-                raise StoreError('Trạng thái bán không hợp lệ.')
-            await asyncio.to_thread(self.store.db.edit_product, guild, actor, sku, price, delta, active, name, description)
-        else:
-            stock = integer(data.get('stock'), 'Tồn kho', 0, 1_000_000)
-            await asyncio.to_thread(self.store.db.add_product, guild, actor, sku, name, description, price, stock)
-        return web.json_response({'ok': True})
 
     async def save_section(self, request):
         data = await self.body(request)
@@ -398,25 +368,47 @@ class Dashboard(commands.Cog):
         await asyncio.to_thread(self.community.service.replace_roles, guild.id, request['member'].id, ids)
         return web.json_response({'ok': True})
 
+    async def order_channels(self, request):
+        data = await self.body(request)
+        guild = request['guild']
+        queue_id = snowflake(data.get('queue_channel_id'))
+        feedback_id = snowflake(data.get('feedback_channel_id'))
+        queue_ch, feedback_ch, me = await asyncio.gather(
+            guild.fetch_channel(queue_id),
+            guild.fetch_channel(feedback_id),
+            guild.fetch_member(self.bot.user.id),
+        )
+        for label, ch in (('Hàng đợi (Queue)', queue_ch), ('Đánh giá (Feedback)', feedback_ch)):
+            if not isinstance(ch, discord.TextChannel):
+                raise StoreError(f'Chọn kênh văn bản cho {label}.')
+            perms = ch.permissions_for(me)
+            if not (perms.view_channel and perms.send_messages and perms.embed_links):
+                raise StoreError(f'Bot cần View Channel, Send Messages, Embed Links tại kênh {label}.')
+        await asyncio.to_thread(self.order_service.set_channels, guild.id, request['member'].id, queue_ch.id, feedback_ch.id)
+        if self.orders_cog and hasattr(self.orders_cog, 'refresh_queue'):
+            await self.orders_cog.refresh_queue(guild)
+        return web.json_response({'ok': True})
+
     async def orders(self, request):
         raw = request.query.get('page', '1')
         if not raw.isascii() or not raw.isdigit() or len(raw) > 9 or int(raw) < 1:
             raise StoreError('Trang không hợp lệ.')
-        result = await asyncio.to_thread(self.store.db.list_orders, request['guild'].id, page=int(raw),
-                                         with_total='page' in request.query)
+        result = await asyncio.to_thread(self.order_service.list_orders, request['guild'].id, page=int(raw))
         return web.json_response(json_safe(result))
 
     async def order_action(self, request):
-        code = snowflake(request.match_info['code'])
-        guild, actor, action = request['guild'].id, request['member'].id, request.match_info['action']
-        if action == 'paid':
-            await asyncio.to_thread(self.store.db.manual_paid, code, guild, actor)
+        code = request.match_info['code'].strip().upper()
+        guild, actor, action = request['guild'], request['member'].id, request.match_info['action']
+        if action == 'claim':
+            await asyncio.to_thread(self.order_service.claim_order, guild.id, code, actor)
+        elif action == 'complete':
+            await asyncio.to_thread(self.order_service.mark_feedback_ready, guild.id, code, actor)
         elif action == 'cancel':
-            await asyncio.to_thread(self.store.db.manual_cancel, code, guild, actor, staff=True)
-        elif action in ('process', 'complete'):
-            await asyncio.to_thread(self.store.db.advance, code, guild, actor, 'fulfilling' if action == 'process' else 'completed')
+            await asyncio.to_thread(self.order_service.cancel_order, guild.id, code, actor)
         else:
             raise StoreError('Hành động đơn hàng không hợp lệ.')
+        if self.orders_cog and hasattr(self.orders_cog, 'refresh_queue'):
+            await self.orders_cog.refresh_queue(guild)
         return web.json_response({'ok': True})
 
 
@@ -424,8 +416,15 @@ async def setup(bot):
     store, community = bot.get_cog('Store'), bot.get_cog('Community')
     if not store or not community:
         raise RuntimeError('Load store and community before dashboard')
+    order_cog = bot.get_cog('OrderWorkflow')
+    if order_cog is None:
+        order_service = OrderService(store.db)
+        await asyncio.to_thread(order_service.initialize)
+        order_holder = SimpleNamespace(service=order_service, refresh_queue=None)
+    else:
+        order_holder = order_cog
     service = CatalogService(store.db)
     await asyncio.to_thread(service.initialize)
     auth = DashboardAuth(db=store.db)
     await asyncio.to_thread(auth.initialize)
-    await bot.add_cog(Dashboard(bot, store, community, service, auth=auth))
+    await bot.add_cog(Dashboard(bot, store, community, service, auth=auth, orders=order_holder))

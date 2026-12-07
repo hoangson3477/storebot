@@ -1,11 +1,13 @@
 """Private, persistent order tickets backed by the existing store orders."""
 import asyncio
+import io
 import logging
 
 import discord
 
 from store_db import StoreError
 from diagnostics import interaction_context
+from transcript import collect_channel_messages, render_transcript_html
 
 log = logging.getLogger(__name__)
 
@@ -58,7 +60,10 @@ class TicketControls(discord.ui.View):
                 if not await cog.staff(interaction.guild, interaction.user.id):
                     raise StoreError("Chỉ nhân viên hoặc admin được đóng ticket.")
                 await self.manager.close(interaction.guild, interaction.channel, interaction.user.id)
-                return await interaction.followup.send("Đã đóng ticket và giữ lại lịch sử trao đổi.", ephemeral=True)
+                try:
+                    return await interaction.followup.send("Đã lưu transcript vào kênh log và xóa kênh ticket.", ephemeral=True)
+                except discord.NotFound:
+                    return None
             if row["order_code"] is None:
                 raise StoreError("Ticket chưa có đơn thanh toán. Dùng /store buy trong ticket mua hàng; với bảo hành, gửi mã đơn cho nhân viên.")
             order = await asyncio.to_thread(cog.db.order, row["order_code"], interaction.guild_id)
@@ -216,17 +221,34 @@ class TicketManager:
                 order = await asyncio.to_thread(self.cog.db.order, row["order_code"], guild.id)
                 if order["status"] not in ("completed", "cancelled", "expired"):
                     raise StoreError("Hoàn thành hoặc hủy đơn trước khi đóng ticket; đóng ticket không hủy đơn.")
+            settings = await asyncio.to_thread(self.cog.db.settings, guild.id)
+            log_channel_id = settings.get("log_channel_id")
+            if not log_channel_id:
+                raise StoreError("Admin cần cấu hình kênh log (/store configure) trước khi đóng ticket.")
+            log_channel = await guild.fetch_channel(log_channel_id)
+            if not isinstance(log_channel, discord.TextChannel):
+                raise StoreError("Kênh log không hợp lệ.")
             try:
                 buyer = await guild.fetch_member(row["buyer_id"])
-            except discord.NotFound:
-                buyer = await self.cog.bot.fetch_user(row["buyer_id"])
-            overwrite = channel.overwrites_for(buyer)
-            overwrite.send_messages = False
-            overwrite.add_reactions = False
-            overwrite.create_public_threads = False
-            overwrite.create_private_threads = False
-            overwrite.send_messages_in_threads = False
-            await channel.set_permissions(buyer, overwrite=overwrite, reason=f"Store ticket closed by {actor}")
+                buyer_label = f"{buyer.display_name} ({buyer.id})"
+            except (discord.NotFound, AttributeError):
+                buyer_label = f"User {row['buyer_id']}"
+            try:
+                closer = await guild.fetch_member(actor)
+                closer_label = f"{closer.display_name} ({actor})"
+            except (discord.NotFound, AttributeError):
+                closer_label = f"User {actor}"
+            messages = await collect_channel_messages(channel)
+            html_bytes = render_transcript_html(guild.name, channel.name, buyer_label, closer_label, messages)
+            summary = discord.Embed(
+                title=f"Transcript ticket #{channel.name}",
+                color=discord.Color.blurple(),
+            )
+            summary.add_field(name="Khách hàng", value=f"<@{row['buyer_id']}>", inline=True)
+            summary.add_field(name="Đóng bởi", value=f"<@{actor}>", inline=True)
+            summary.add_field(name="Số tin nhắn", value=str(len(messages)), inline=True)
+            transcript_file = discord.File(io.BytesIO(html_bytes), filename=f"transcript-{channel.name}.html")
+            await log_channel.send(embed=summary, file=transcript_file, allowed_mentions=discord.AllowedMentions.none())
             await asyncio.to_thread(self.cog.db.close_ticket, guild.id, channel.id, actor)
-            log.info("ticket.closed order=%s channel=%s actor=%s", row["order_code"], channel.id, actor)
-            await channel.send("Ticket đã đóng. Lịch sử được giữ lại; đơn hàng và thanh toán không bị xóa.")
+            log.info("ticket.closed order=%s channel=%s actor=%s messages=%s", row["order_code"], channel.id, actor, len(messages))
+            await channel.delete(reason=f"Store ticket closed with transcript by {actor}")

@@ -5,11 +5,9 @@ import discord
 SECTIONS = {
     "dashboard": ("Web quản trị & panel theo kênh", (
         "`/dashboard` — admin lấy mã đăng nhập một lần (5 phút), nhập tại web đã cấu hình.\n"
-        "Trên web: **Thiết lập server** → chọn nhân viên/log; **Danh mục & panel** → chọn kênh đăng bảng giá, "
-        "thêm từng mục và bấm **Đăng / cập nhật panel**. Mỗi danh mục có một panel riêng.\n"
-        "Mục **Trao đổi qua ticket** có thể để khoảng giá như 35.000–90.000đ hoặc không có giá; "
-        "khách mở ticket ở kênh mua hàng. Mục **Giá cố định** liên kết SKU trong kho, "
-        "cho đặt số lượng/QR sau khi mở ticket.\n"
+        "Trên web: **Thiết lập server** → chọn nhân viên/log, panel ticket, kênh Queue & Feedback; "
+        "**Danh mục & panel** → chọn kênh đăng bảng giá, thêm từng mục và bấm **Đăng / cập nhật panel**.\n"
+        "Mỗi danh mục có một panel bảng giá riêng để khách xem giá rồi mở ticket trao đổi.\n"
         "Web cần bật WEB_ENABLED=true trên host. Xem WEB_DASHBOARD.md; localhost dùng thử được, "
         "đăng nhập trên Internet cần HTTPS."
     )),
@@ -32,47 +30,36 @@ SECTIONS = {
         "Bot tạo kênh/role mới; sau đó bạn gán role nhân viên cho người phù hợp."
     )),
     "customer": ("Khách mua hàng", (
-        "`/store products [page]` — xem sản phẩm và mã SKU.\n"
-        "`/store buy sku: KEY quantity: 1` — đặt trong ticket mua hàng, nhận QR riêng.\n"
-        "`/store orders [page]` — xem đơn của bạn.\n"
-        "`/store order code: K7RM4X` — xem chi tiết đơn.\n"
-        "`/store payment code: K7RM4X` — lấy lại QR của đơn.\n"
-        "`/store cancel code: K7RM4X` — hủy đơn chưa thanh toán.\n"
-        "**Chuyển khoản thủ công:** quét QR, giữ đúng số tiền và nội dung mã 6 ký tự. "
-        "Người bán kiểm tra tiền về rồi xác nhận; bot không tự kiểm tra tài khoản ngân hàng. "
-        "Nếu đã chuyển tiền, liên hệ người bán để kiểm tra trước khi hủy hoặc đặt lại."
+        "1. Xem bảng giá tại các kênh danh mục của shop.\n"
+        "2. Vào kênh mua hàng, bấm **Tạo ticket mua hàng** để mở kênh riêng với nhân viên.\n"
+        "3. Nhắn nhu cầu của bạn; nhân viên sẽ tạo đơn, gửi mã QR chuyển khoản (kèm mã đơn 6 ký tự).\n"
+        "4. Chuyển khoản xong báo trong ticket; nhân viên nhận tiền sẽ đưa đơn vào hàng đợi (`!order queue`).\n"
+        "5. Nhận hàng xong, bấm nút **Đánh giá đơn hàng** để gửi feedback lên kênh uy tín của shop."
     )),
     "staff": ("Nhân viên / chủ shop", (
         "Cần role nhân viên đã cấu hình hoặc **Administrator**.\n"
-        "`/store add sku: KEY price: 50000 stock: 10 name: Key game` — thêm sản phẩm; giá VND.\n"
-        "`/store edit sku: KEY stock_delta: 5` — thêm 5 vào tồn kho; số âm để giảm. "
-        "Có thể dùng `price` đổi giá, `active` bật/tắt bán.\n"
-        "`/store panel [page]` — đăng bảng giá tại kênh hiện tại.\n"
-        "`/store allorders [page]` — xem đơn toàn shop.\n"
-        "Sau khi kiểm tra tiền thật: `/store paid code: K7RM4X` → "
-        "`/store process code: K7RM4X` → giao hàng → `/store complete code: K7RM4X`.\n"
-        "`/store revenue` — xem tổng tiền và đơn hoàn thành."
+        "`!order new <tên đơn>` — tạo đơn mới trong ticket, tự sinh mã 6 ký tự và đổi tên kênh.\n"
+        "`!order <mã> <giá>` — tạo QR VietQR cho đơn (VD: `!order A7K9M2 45k`, `1.5m`).\n"
+        "`!order <mã> claim` — xác nhận đã nhận tiền & đưa vào bảng Queue.\n"
+        "`!order <mã> feedback` — hoàn thành đơn & gửi nút đánh giá cho khách.\n"
+        "`!order <mã> cancel` — hủy đơn. `!order queue` — xem hàng đợi hiện tại.\n"
+        "Nút **Đóng ticket** (hoặc `!store ticketclose`) sẽ xuất transcript HTML gửi kênh log và xóa kênh."
     )),
     "admin": ("Cấu hình lần đầu", (
         "1. Tạo role nhân viên và kênh log riêng: tắt **View Channel** cho @everyone "
-        "và các role ngoài nhân viên; cho bot xem kênh, gửi tin và **Embed Links**.\n"
+        "và các role ngoài nhân viên; cho bot xem kênh, gửi tin, nhúng liên kết và đính kèm file.\n"
         "2. `/store configure staff_role: @Nhân viên log_channel: #log-store`.\n"
-        "3. Thêm sản phẩm bằng `/store add`, rồi đăng `/store panel` ở kênh bán hàng.\n"
-        "Chế độ QR thủ công cần cấu hình `PAYMENT_PROVIDER=manual`, `BANK_BIN`, "
-        "`BANK_ACCOUNT`, `BANK_ACCOUNT_NAME` trong môi trường chạy bot, rồi khởi động lại.\n"
-        "`/store resolve code: <mã đơn> note: <lý do>` — admin xử lý đơn lỗi quá hạn "
-        "sau khi kiểm tra chắc chắn chưa nhận tiền."
+        "3. `/store ticketpanel kind: sales channel: #mua-hàng category: Tickets` — tạo panel mở ticket.\n"
+        "4. `/order_setup queue_channel: #queue feedback_channel: #feedback` — đặt kênh hàng đợi & đánh giá.\n"
+        "Chế độ QR cần cấu hình `BANK_BIN`, `BANK_ACCOUNT`, `BANK_ACCOUNT_NAME` trong môi trường chạy bot."
     )),
     "tickets": ("Panel và ticket mua hàng riêng", (
-        "**Admin:** `/store configure` chọn nhân viên/kênh log.\n"
+        "**Admin:** `/store configure` chọn nhân viên/kênh log; `/order_setup` chọn kênh Queue/Feedback.\n"
         "`/store ticketpanel kind: sales channel: #mua-hàng category: Tickets` — đăng panel mua hàng.\n"
         "`/store ticketpanel kind: warranty channel: #bảo-hành category: Tickets` — panel bảo hành.\n"
-        "Sau đó chỉ cần `/store ticketpanel kind: sales` hoặc `warranty` để cập nhật tại kênh đã lưu.\n"
-        "**Khách:** bấm panel → mở kênh riêng, chưa tạo đơn hay thanh toán. "
-        "Dùng `/store products`, `/store buy` trong ticket mua hàng để tạo đơn và QR tại đó.\n"
-        "Ticket bảo hành: gửi mã đơn và vấn đề cho nhân viên. Bấm lại panel trả về ticket đang mở.\n"
-        "`/store panel` vẫn là catalog sản phẩm. Nhân viên dùng paid → process → complete; "
-        "Đóng ticket hoặc `/store ticketclose` để khóa và giữ lịch sử. Đơn đang xử lý phải kết thúc trước khi đóng."
+        "**Khách:** bấm panel → mở kênh riêng → trao đổi nhu cầu để nhân viên tạo đơn `!order new` và gửi QR.\n"
+        "**Đóng ticket:** bấm nút **Đóng ticket** hoặc `/store ticketclose` → bot lưu transcript `.html` "
+        "vào kênh log rồi xóa kênh ticket."
     )),
 }
 
@@ -80,32 +67,25 @@ SECTIONS = {
 def build_staff_help():
     embed = discord.Embed(
         title="Hướng dẫn nhân viên shop",
-        description="Thay `K7RM4X` bằng mã chuyển khoản 6 ký tự hoặc mã đơn dạng số. "
-                    "Thay `KEY` bằng mã sản phẩm (SKU).",
+        description="Quy trình xử lý đơn trực tiếp trong ticket bằng lệnh `!order`.",
         color=discord.Color.blurple(),
     )
-    embed.add_field(name="Tra cứu đơn và ticket", value=(
-        "`!store allorders 1` — xem trang 1 của toàn shop. Đổi số để xem trang khác.\n"
-        "`!store order K7RM4X` — xem số tiền, nội dung chuyển khoản và trạng thái.\n"
-        "`!store ticket K7RM4X` — mở hoặc lấy lại kênh riêng của đơn."
+    embed.add_field(name="1. Tạo đơn & báo giá QR trong ticket", value=(
+        "`!order new nicho 3m` — tạo đơn mới, tự sinh mã 6 ký tự và đổi tên kênh thành `order-nicho-3m`.\n"
+        "`!order A7K9M2 45k` — tạo mã QR VietQR (hỗ trợ `45k`, `1.5m`, `1tr`, `50000`).\n"
+        "`!order A7K9M2` — xem lại chi tiết và trạng thái đơn."
     ), inline=False)
-    embed.add_field(name="Xử lý đơn chuyển khoản thủ công", value=(
-        "Khi khách báo đã chuyển hoặc đến hạn, bot giữ hàng ở trạng thái **Cần đối soát**.\n"
-        "1. Kiểm tra tài khoản nhận, số tiền và mã trong nội dung chuyển khoản.\n"
-        "2. `!store paid K7RM4X` — xác nhận khi đã nhận đủ tiền.\n"
-        "3. `!store process K7RM4X` — nhận xử lý và giao hàng.\n"
-        "4. `!store complete K7RM4X` — đánh dấu đã giao xong.\n"
-        "Nếu đã xác minh chưa nhận tiền và cần hủy, dùng `!store cancel K7RM4X` để trả kho.\n"
-        "`!store ticketclose` — gõ trong ticket sau khi xử lý xong để khóa kênh và giữ lịch sử."
+    embed.add_field(name="2. Nhận tiền, Queue & Feedback", value=(
+        "`!order A7K9M2 claim` — xác nhận đã nhận tiền, đưa đơn vào bảng hàng đợi (Queue).\n"
+        "`!order queue` — xem danh sách đơn đang chờ xử lý.\n"
+        "`!order A7K9M2 feedback` — đánh dấu xong đơn và gửi nút cho khách đánh giá.\n"
+        "`!order A7K9M2 cancel` — hủy đơn nếu chưa hoàn thành."
     ), inline=False)
-    embed.add_field(name="Kho hàng và panel", value=(
-        '`!store add KEY 50000 10 "Key game"` — thêm 10 sản phẩm, giá 50.000đ mỗi sản phẩm.\n'
-        "`!store edit KEY 55000 5` — đổi giá thành 55.000đ và cộng 5 vào kho.\n"
-        "`/store edit sku: KEY stock_delta: -2` — giảm 2, giữ giá hiện tại.\n"
-        "`!store products 1` — xem hàng. `!store panel 1` — đăng bảng hàng tại kênh hiện tại.\n"
-        "`!store revenue` — xem doanh thu."
+    embed.add_field(name="3. Đóng ticket & xuất transcript", value=(
+        "Bấm nút **Đóng ticket** trong kênh (hoặc gõ `!store ticketclose`).\n"
+        "Bot tự xuất file lịch sử `.html` gửi vào kênh log rồi xóa kênh ticket."
     ), inline=False)
-    embed.set_footer(text="Bot gửi kết quả tra cứu đơn qua DM. Dùng /store để nhận phản hồi riêng ngay trong Discord.")
+    embed.set_footer(text="Thay A7K9M2 bằng mã đơn 6 ký tự thực tế của từng giao dịch.")
     return embed
 
 
@@ -121,12 +101,10 @@ def build_help(topic="all"):
         title, content = SECTIONS[key]
         embed.add_field(name=title, value=content, inline=False)
     embed.add_field(name="Dùng lệnh tin nhắn !", value=(
-        "`!staff help` — hướng dẫn nhân viên xử lý đơn, ticket và kho.\n"
-        '`!store products` · `!store buy KEY 1` · `!store paid K7RM4X`\n'
-        '`!store add KEY 50000 10 "Key game" "Mô tả sản phẩm"`\n'
-        "Tham số có khoảng trắng đặt trong dấu nháy kép. Lệnh đơn hàng gửi qua DM; "
-        "bật nhận DM từ server hoặc dùng `/` để nhận phản hồi riêng. "
+        "`!staff help` — hướng dẫn nhân viên quy trình `!order`.\n"
+        "`!order new <tên đơn>` · `!order <mã> 45k` · `!order <mã> claim` · `!order <mã> feedback`\n"
+        "`!order queue` — xem hàng đợi xử lý đơn.\n"
         "Lệnh `!` cần bật Message Content Intent cho bot."
     ), inline=False)
-    embed.set_footer(text="Mã trong ví dụ chỉ minh họa. Dùng SKU và mã đơn thực tế của bạn.")
+    embed.set_footer(text="Mã trong ví dụ chỉ minh họa. Dùng mã đơn thực tế của bạn.")
     return embed

@@ -22,14 +22,6 @@ class RoomCloseControls(discord.ui.View):
         await self.manager.cog.tickets.controls.run(interaction, "close")
 
 
-class SalesControls(RoomCloseControls):
-    @discord.ui.button(label="Đặt hàng theo SKU", style=discord.ButtonStyle.green,
-                       custom_id="manageandstore:room:buy:v1")
-    async def buy(self, interaction, button):
-        from store import BuyModal
-        await interaction.response.send_modal(BuyModal(self.manager.cog))
-
-
 class TicketPanel(discord.ui.View):
     def __init__(self, manager, kind):
         super().__init__(timeout=None)
@@ -97,8 +89,8 @@ class RoomManager:
             raise StoreError("Bot cần View Channel, Send Messages, Embed Links, Read Message History tại kênh panel.")
         embed = discord.Embed(title=f"{LABELS[kind]} — mở ticket riêng", color=discord.Color.blurple(),
             description=("Bấm nút bên dưới để tạo **một kênh riêng** trao đổi với nhân viên.\n" +
-                         ("Bạn có thể hỏi sản phẩm trước; chỉ khi đặt hàng bot mới tạo đơn và QR thanh toán."
-                          if kind == "sales" else "Gửi mã đơn và mô tả vấn đề cần bảo hành trong ticket. Không cần đặt đơn mới.")))
+                         ("Bạn có thể trao đổi nhu cầu mua hàng trực tiếp để nhân viên tạo đơn và gửi QR thanh toán."
+                          if kind == "sales" else "Gửi mã đơn và mô tả vấn đề cần bảo hành trong ticket.")))
         embed.set_footer(text="Mỗi người có tối đa một ticket đang mở cho mỗi loại.")
         # Re-running the command updates the saved panel, rather than posting duplicates.
         message = None
@@ -137,12 +129,11 @@ class RoomManager:
                 topic=f"Store {kind} ticket | buyer {buyer.id}", reason=f"Customer opened {kind} ticket")
             try:
                 await self.cog.tickets.check_private(channel, {"guild_id": guild.id, "buyer_id": buyer.id})
-                guide = ("Bạn muốn mua sản phẩm nào? Trao đổi với nhân viên hoặc dùng `/store products` để xem hàng, "
-                         "`/store buy` để tạo đơn và QR ngay trong ticket này."
+                guide = ("Bạn muốn mua sản phẩm hoặc dịch vụ nào? Hãy nhắn nhu cầu tại đây để nhân viên tạo đơn và gửi QR thanh toán."
                          if kind == "sales" else "Hãy gửi mã đơn, sản phẩm và mô tả lỗi cần bảo hành để nhân viên kiểm tra.")
                 await channel.send(f"{member.mention} — **Ticket {LABELS[kind].lower()}**\n{guide}\n"
-                                   "Nhân viên dùng nút Đóng ticket sau khi hỗ trợ xong. Lịch sử được giữ lại.",
-                                   view=SalesControls(self) if kind == "sales" else self.close_controls,
+                                   "Nhân viên dùng nút Đóng ticket sau khi hỗ trợ xong; bot sẽ lưu transcript vào kênh log và xóa kênh này.",
+                                   view=self.close_controls,
                                    allowed_mentions=discord.AllowedMentions(users=[member], roles=False, everyone=False))
                 await asyncio.to_thread(self.cog.db.register_room, guild.id, buyer.id, kind, channel.id)
             except Exception:
